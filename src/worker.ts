@@ -6,6 +6,7 @@ import {
   handleListReports,
   handleRestoreReport,
   handleUpdateReport,
+  handleUploadReportAttachment,
   type ApiResult,
   type ServerEnv,
 } from './server/reportsApi';
@@ -104,6 +105,20 @@ async function handleApiRequest(
     const buffer = await request.arrayBuffer();
     return toWorkerResponse(
       await handleUploadCatalogAvatar(env, authHeader, new Uint8Array(buffer))
+    );
+  }
+
+  // Upload binário de anexos do relatório (fotos e PDF, sem Base64)
+  if (path === '/api/reports/attachments' && method === 'POST') {
+    const buffer = await request.arrayBuffer();
+    const rawFileName = request.headers.get('x-file-name') ?? undefined;
+    return toWorkerResponse(
+      await handleUploadReportAttachment(
+        env,
+        authHeader,
+        new Uint8Array(buffer),
+        rawFileName
+      )
     );
   }
 

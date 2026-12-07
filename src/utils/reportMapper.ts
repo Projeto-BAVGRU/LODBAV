@@ -38,6 +38,7 @@ export function extractSnapshotFromDBRow(row: ShiftReportDBRow): ReportSnapshotP
     frotas_hibernacao: Array.isArray(row.frotas_hibernacao) ? row.frotas_hibernacao : [],
     frotas_liberadas: Array.isArray(row.frotas_liberadas) ? row.frotas_liberadas : [],
     observacoes_extra: row.observacoes_extra || '',
+    anexos: Array.isArray(row.anexos) ? row.anexos : [],
   };
 }
 
@@ -76,6 +77,7 @@ export function dbRowToShiftReportForm(row: ShiftReportDBRow): ShiftReportForm {
     frotasHibernacao: Array.isArray(row.frotas_hibernacao) ? row.frotas_hibernacao : [],
     frotasLiberadas: Array.isArray(row.frotas_liberadas) ? row.frotas_liberadas : [],
     observacoesExtra: row.observacoes_extra || '',
+    anexos: Array.isArray(row.anexos) ? row.anexos : [],
   };
 }
 
@@ -119,6 +121,7 @@ export function snapshotToShiftReportForm(
     frotasHibernacao: Array.isArray(snap.frotas_hibernacao) ? snap.frotas_hibernacao : [],
     frotasLiberadas: Array.isArray(snap.frotas_liberadas) ? snap.frotas_liberadas : [],
     observacoesExtra: snap.observacoes_extra || '',
+    anexos: Array.isArray(snap.anexos) ? snap.anexos : [],
   };
 }
 
@@ -230,6 +233,15 @@ export function computeReportFieldChanges(
       field: 'observacoes_extra',
       label: 'Ocorrências / Observações Adicionais',
       summary: 'Texto de ocorrências atualizado',
+    });
+  }
+  const prevAnexos = Array.isArray(prev.anexos) ? prev.anexos : [];
+  const nextAnexos = Array.isArray(next.anexos) ? next.anexos : [];
+  if (stableNormalize(prevAnexos) !== stableNormalize(nextAnexos)) {
+    changes.push({
+      field: 'anexos',
+      label: 'Anexos',
+      summary: `${prevAnexos.length} → ${nextAnexos.length} anexo(s)`,
     });
   }
 

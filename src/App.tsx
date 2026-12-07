@@ -34,11 +34,14 @@ import {
   KeyRound,
   LogOut,
   ArrowLeft,
+  Home,
+  Paperclip,
 } from 'lucide-react';
 import {
   AuthStatusResponse,
   AuthUser,
   CatalogBundle,
+  ReportAttachment,
   ReportSnapshotPayload,
   ShiftReportDBRow,
   ShiftReportForm,
@@ -68,9 +71,15 @@ import { PrintSheet } from './components/PrintSheet';
 import { ReportSheetBody } from './components/ReportSheetBody';
 import { PinLoginGate } from './components/PinLoginGate';
 import { CatalogManagerView } from './components/CatalogManagerView';
+import { HomeLauncherView } from './components/HomeLauncherView';
+import { AppBackground } from './components/AppBackground';
 import { ChangePinModal } from './components/ChangePinModal';
 import { PersonAvatar } from './components/PersonAvatar';
 import { SmartCombobox, type SmartComboboxOption } from './components/SmartCombobox';
+import {
+  AttachmentLightbox,
+  ReportAttachmentsManager,
+} from './components/ReportAttachmentsManager';
 import {
   downloadReportPdf,
   printReportPdf,
@@ -110,6 +119,7 @@ const INITIAL_FORM = (defaultEditor = ''): ShiftReportForm => {
     frotasHibernacao: [],
     frotasLiberadas: [],
     observacoesExtra: '',
+    anexos: [],
   };
 };
 
@@ -124,7 +134,7 @@ export function App() {
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [catalog, setCatalog] = useState<CatalogBundle>(EMPTY_CATALOG);
-  const [viewMode, setViewMode] = useState<'report' | 'records' | 'manage'>('report');
+  const [viewMode, setViewMode] = useState<'home' | 'report' | 'records' | 'manage'>('home');
   const [manageStats, setManageStats] = useState({
     activeCount: 0,
     totalCount: 0,
@@ -163,6 +173,7 @@ export function App() {
   }>({ open: false, savedOk: false });
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [isPreviewFullscreen, setIsPreviewFullscreen] = useState(false);
+  const [previewAttachment, setPreviewAttachment] = useState<ReportAttachment | null>(null);
 
   const fetchAuthStatus = useCallback(async () => {
     setLoadingAuthStatus(true);
@@ -201,7 +212,7 @@ export function App() {
       if (response.status === 401) {
         setAuthToken(null);
         setAuthUser(null);
-        setViewMode('report');
+        setViewMode('home');
         void fetchAuthStatus();
         return;
       }
@@ -246,7 +257,7 @@ export function App() {
   const handleAuthenticated = (token: string, user: AuthUser) => {
     setAuthToken(token);
     setAuthUser(user);
-    setViewMode('report');
+    setViewMode('home');
     setForm((prev) => ({
       ...prev,
       editor: prev.editor?.trim() ? prev.editor : user.nome,
@@ -262,7 +273,7 @@ export function App() {
       role: 'supervisor',
       avatarUrl: null,
     });
-    setViewMode('report');
+    setViewMode('home');
     setForm((prev) => ({
       ...prev,
       editor: prev.editor?.trim() ? prev.editor : 'Convidado',
@@ -273,12 +284,27 @@ export function App() {
     );
   };
 
+  const handleOpenNewReportFromHome = () => {
+    setIsPreviewOpen(false);
+    setConfirmReset(false);
+    setFeedback(null);
+    setForm((prev) =>
+      prev.id
+        ? INITIAL_FORM(authUser?.nome ?? '')
+        : {
+            ...prev,
+            editor: prev.editor?.trim() ? prev.editor : authUser?.nome ?? '',
+          }
+    );
+    setViewMode('report');
+  };
+
   const handleLogout = async () => {
     const tokenToRevoke = authToken && authToken !== GUEST_TOKEN ? authToken : null;
     setOptionsMenuOpen(false);
     setAuthToken(null);
     setAuthUser(null);
-    setViewMode('report');
+    setViewMode('home');
     setIsPreviewOpen(false);
     setEditReasonModalOpen(false);
     setIsChangePinOpen(false);
@@ -402,6 +428,7 @@ export function App() {
     seguranca: false,
     frotas: false,
     ocorrencias: false,
+    anexos: false,
   });
 
   type SectionKey = keyof typeof openSections;
@@ -412,6 +439,7 @@ export function App() {
     'seguranca',
     'frotas',
     'ocorrencias',
+    'anexos',
   ];
   const openCount = SECTION_KEYS.filter((k) => openSections[k]).length;
   const allSectionsOpen = openCount === SECTION_KEYS.length;
@@ -444,6 +472,7 @@ export function App() {
       seguranca: open,
       frotas: open,
       ocorrencias: open,
+      anexos: open,
     });
   };
 
@@ -451,6 +480,7 @@ export function App() {
     if (!isPreviewOpen && !printModal.open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (previewAttachment) return;
         if (printModal.open) {
           setPrintModal((prev) => ({ ...prev, open: false }));
           return;
@@ -466,7 +496,7 @@ export function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPreviewOpen, isPreviewFullscreen, printModal.open]);
+  }, [isPreviewOpen, isPreviewFullscreen, printModal.open, previewAttachment]);
 
   const isEditingExisting = Boolean(form.id);
 
@@ -812,6 +842,7 @@ export function App() {
         frotas_hibernacao: form.frotasHibernacao,
         frotas_liberadas: form.frotasLiberadas,
         observacoes_extra: form.observacoesExtra.trim(),
+        anexos: form.anexos,
       };
 
       if (shouldUpdate && form.id && editReason) {
@@ -1051,6 +1082,7 @@ export function App() {
       seguranca: false,
       frotas: false,
       ocorrencias: false,
+      anexos: false,
     });
     setShowValidationErrors(false);
     setConfirmReset(false);
@@ -1134,6 +1166,7 @@ export function App() {
         ...f,
         id: crypto.randomUUID(),
       })),
+      anexos: [],
     });
     setOpenSections({
       turno: true,
@@ -1146,6 +1179,7 @@ export function App() {
           historical.frotasLiberadas.length >
         0,
       ocorrencias: Boolean(historical.observacoesExtra.trim()),
+      anexos: false,
     });
     setShowValidationErrors(false);
     showFeedback('success', 'Dados carregados como base para um novo registro.');
@@ -1166,6 +1200,7 @@ export function App() {
           report.frotasLiberadas.length >
         0,
       ocorrencias: Boolean(report.observacoesExtra.trim()),
+      anexos: (report.anexos?.length ?? 0) > 0,
     });
     showFeedback(
       'success',
@@ -1192,27 +1227,42 @@ export function App() {
 
   if (!authToken || !authUser) {
     return (
-      <PinLoginGate
-        status={authStatus}
-        loadingStatus={loadingAuthStatus}
-        onRetryStatus={() => void fetchAuthStatus()}
-        onAuthenticated={handleAuthenticated}
-        onEnterGuest={handleEnterGuest}
-      />
+      <>
+        <AppBackground />
+        <PinLoginGate
+          status={authStatus}
+          loadingStatus={loadingAuthStatus}
+          onRetryStatus={() => void fetchAuthStatus()}
+          onAuthenticated={handleAuthenticated}
+          onEnterGuest={handleEnterGuest}
+        />
+      </>
     );
   }
 
   return (
     <>
-      <div className="min-h-screen flex flex-col no-print">
+      <AppBackground />
+      <div className="relative z-10 min-h-screen flex flex-col no-print">
         <div className="sticky top-0 z-30 shadow-sm">
           <header className="bg-emerald-950 text-white border-b border-emerald-800">
             <div
               className={`${
-                viewMode !== 'report' ? 'w-full' : 'max-w-7xl mx-auto'
+                viewMode === 'manage' || viewMode === 'records'
+                  ? 'w-full'
+                  : 'max-w-7xl mx-auto'
               } px-4 sm:px-6 h-16 flex items-center justify-between gap-3`}
             >
-            <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                setIsPreviewOpen(false);
+                setOptionsMenuOpen(false);
+                setViewMode('home');
+              }}
+              title="Voltar à tela inicial"
+              className="flex items-center gap-3 min-w-0 text-left hover:opacity-90 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-[4px]"
+            >
               <div className="flex items-center shrink-0">
                 <img
                   src="/assets/aistudio/vlogo11-removebg-preview_8b4ec160.png"
@@ -1225,10 +1275,10 @@ export function App() {
                   Livro de Ocorrência Digital
                 </h1>
               </div>
-            </div>
+            </button>
 
             <div className="flex items-center gap-2 shrink-0">
-              {/* Menu Opções (Registros, Gerenciar, Alterar PIN, Sair) */}
+              {/* Menu Opções (Início, Novo Registro, Registros, Gerenciar, Alterar PIN, Sair) */}
               <div ref={optionsMenuRef} className="relative">
                 <button
                   type="button"
@@ -1236,7 +1286,7 @@ export function App() {
                   aria-expanded={optionsMenuOpen}
                   onClick={() => setOptionsMenuOpen((prev) => !prev)}
                   className={`inline-flex items-center gap-2 pl-2 pr-2.5 py-1.5 text-xs sm:text-sm font-medium border rounded-lg transition cursor-pointer ${
-                    optionsMenuOpen || viewMode !== 'report'
+                    optionsMenuOpen || viewMode === 'manage' || viewMode === 'records'
                       ? 'bg-emerald-800 border-emerald-500 text-white'
                       : 'bg-emerald-900 hover:bg-emerald-800 text-emerald-100 border-emerald-700'
                   }`}
@@ -1282,24 +1332,51 @@ export function App() {
                     </div>
 
                     <div className="py-1">
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setOptionsMenuOpen(false);
-                          if (viewMode === 'records') {
-                            setViewMode('report');
-                          } else {
+                      {viewMode !== 'home' && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOptionsMenuOpen(false);
+                            setIsPreviewOpen(false);
+                            setViewMode('home');
+                          }}
+                          className="w-full px-3.5 py-2.5 text-left text-xs sm:text-sm font-medium text-slate-800 hover:bg-emerald-50 hover:text-emerald-950 flex items-center gap-2.5 transition cursor-pointer"
+                        >
+                          <Home className="w-4 h-4 text-emerald-800 shrink-0" />
+                          <span>Início</span>
+                        </button>
+                      )}
+
+                      {viewMode !== 'report' && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOptionsMenuOpen(false);
+                            handleOpenNewReportFromHome();
+                          }}
+                          className="w-full px-3.5 py-2.5 text-left text-xs sm:text-sm font-medium text-slate-800 hover:bg-emerald-50 hover:text-emerald-950 flex items-center gap-2.5 transition cursor-pointer"
+                        >
+                          <FilePlus2 className="w-4 h-4 text-emerald-800 shrink-0" />
+                          <span>Novo Registro</span>
+                        </button>
+                      )}
+
+                      {viewMode !== 'records' && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOptionsMenuOpen(false);
                             handleOpenRecords();
-                          }
-                        }}
-                        className="w-full px-3.5 py-2.5 text-left text-xs sm:text-sm font-medium text-slate-800 hover:bg-emerald-50 hover:text-emerald-950 flex items-center gap-2.5 transition cursor-pointer"
-                      >
-                        <History className="w-4 h-4 text-emerald-800 shrink-0" />
-                        <span>
-                          {viewMode === 'records' ? 'Voltar ao Relatório' : 'Registros'}
-                        </span>
-                      </button>
+                          }}
+                          className="w-full px-3.5 py-2.5 text-left text-xs sm:text-sm font-medium text-slate-800 hover:bg-emerald-50 hover:text-emerald-950 flex items-center gap-2.5 transition cursor-pointer"
+                        >
+                          <History className="w-4 h-4 text-emerald-800 shrink-0" />
+                          <span>Registros</span>
+                        </button>
+                      )}
 
                       <button
                         type="button"
@@ -1308,14 +1385,14 @@ export function App() {
                           setOptionsMenuOpen(false);
                           setIsPreviewOpen(false);
                           setViewMode((prev) =>
-                            prev === 'manage' ? 'report' : 'manage'
+                            prev === 'manage' ? 'home' : 'manage'
                           );
                         }}
                         className="w-full px-3.5 py-2.5 text-left text-xs sm:text-sm font-medium text-slate-800 hover:bg-emerald-50 hover:text-emerald-950 flex items-center gap-2.5 transition cursor-pointer"
                       >
                         <SlidersHorizontal className="w-4 h-4 text-emerald-800 shrink-0" />
                         <span>
-                          {viewMode === 'manage' ? 'Voltar ao Relatório' : 'Gerenciar'}
+                          {viewMode === 'manage' ? 'Sair de Gerenciar' : 'Gerenciar'}
                         </span>
                       </button>
 
@@ -1355,7 +1432,8 @@ export function App() {
           </div>
           </header>
 
-          {/* Sub-cabeçalho fixo ao topo em todo o app */}
+          {/* Sub-cabeçalho fixo ao topo nas telas operacionais */}
+          {viewMode !== 'home' && (
           <div
             role="region"
             aria-label="Sub-cabeçalho"
@@ -1366,11 +1444,11 @@ export function App() {
                 <div className="flex items-center gap-3 min-w-0">
                   <button
                     type="button"
-                    onClick={() => setViewMode('report')}
+                    onClick={() => setViewMode('home')}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-950 bg-slate-100 hover:bg-emerald-50 border border-slate-300 hover:border-emerald-400 rounded-md transition cursor-pointer shrink-0"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
-                    Voltar ao Relatório
+                    Início
                   </button>
                   <div className="h-4 w-px bg-slate-300 hidden sm:block" />
                   <div className="min-w-0">
@@ -1392,11 +1470,11 @@ export function App() {
                 <div className="flex items-center gap-3 min-w-0">
                   <button
                     type="button"
-                    onClick={() => setViewMode('report')}
+                    onClick={() => setViewMode('home')}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-950 bg-slate-100 hover:bg-emerald-50 border border-slate-300 hover:border-emerald-400 rounded-md transition cursor-pointer shrink-0"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
-                    Voltar ao Relatório
+                    Início
                   </button>
                   <div className="h-4 w-px bg-slate-300 hidden sm:block" />
                   <div className="min-w-0">
@@ -1417,6 +1495,19 @@ export function App() {
             ) : (
               <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPreviewOpen(false);
+                      setViewMode('home');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-950 bg-slate-100 hover:bg-emerald-50 border border-slate-300 hover:border-emerald-400 rounded-md transition cursor-pointer shrink-0"
+                    title="Voltar à tela inicial"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Início</span>
+                  </button>
+                  <div className="h-4 w-px bg-slate-300 hidden sm:block" />
                   <h2 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
                     Relatório de Turno
                   </h2>
@@ -1523,6 +1614,7 @@ export function App() {
               </div>
             )}
           </div>
+          )}
         </div>
 
         {feedback && (
@@ -1550,7 +1642,14 @@ export function App() {
           </div>
         )}
 
-        {viewMode === 'manage' ? (
+        {viewMode === 'home' ? (
+          <HomeLauncherView
+            currentUser={authUser}
+            isGuest={isGuest}
+            onStartNewReport={handleOpenNewReportFromHome}
+            onOpenRecords={handleOpenRecords}
+          />
+        ) : viewMode === 'manage' ? (
           <CatalogManagerView
             authToken={authToken}
             currentUser={authUser}
@@ -1617,7 +1716,7 @@ export function App() {
               </div>
             )}
 
-            <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 bg-white">
+            <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6">
           <div className="space-y-4">
 
             <CollapsibleSection
@@ -2083,6 +2182,37 @@ export function App() {
                 )}
               </div>
             </CollapsibleSection>
+
+            <CollapsibleSection
+              title="7. Anexos"
+              icon={<Paperclip className="w-5 h-5 text-emerald-700 shrink-0" />}
+              isOpen={openSections.anexos}
+              onToggle={() => toggleSection('anexos')}
+              summary={(() => {
+                const count = form.anexos.length;
+                return (
+                  <span
+                    className={`inline-flex items-center justify-center w-[100px] h-10 px-2 rounded-[4px] text-xs font-semibold border whitespace-nowrap ${
+                      count > 0
+                        ? 'bg-amber-100 text-amber-800 border-amber-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {count} {count === 1 ? 'anexo' : 'anexos'}
+                  </span>
+                );
+              })()}
+            >
+              <ReportAttachmentsManager
+                attachments={form.anexos}
+                onChange={(updated) =>
+                  setForm((prev) => ({ ...prev, anexos: updated }))
+                }
+                isGuest={isGuest}
+                authToken={authToken}
+                uploadedByName={authUser?.nome || form.editor || 'Operador'}
+              />
+            </CollapsibleSection>
           </div>
         </main>
           </>
@@ -2272,7 +2402,10 @@ export function App() {
                     <h3 className="text-center font-bold text-[15px] tracking-wide uppercase text-slate-900 mb-3.5">
                       LIVRO DE OCORRÊNCIA DIGITAL — RELATÓRIO DE TURNO
                     </h3>
-                    <ReportSheetBody form={form} />
+                    <ReportSheetBody
+                      form={form}
+                      onPreviewAttachment={setPreviewAttachment}
+                    />
                   </div>
 
                   <div className="shrink-0 select-none pointer-events-none">
@@ -2591,6 +2724,11 @@ export function App() {
           </div>
         </div>
       )}
+
+      <AttachmentLightbox
+        attachment={previewAttachment}
+        onClose={() => setPreviewAttachment(null)}
+      />
     </>
   );
 }

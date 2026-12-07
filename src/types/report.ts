@@ -44,6 +44,18 @@ export interface JetLeakItem {
   observacoes?: string;
 }
 
+export interface ReportAttachment {
+  id: string;
+  url: string;
+  storagePath?: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  caption?: string;
+  uploadedAt: string;
+  uploadedByName?: string;
+}
+
 export type ReportRevisionAction = 'created' | 'edited' | 'deleted' | 'restored';
 
 export type ReportsRegistryScope = 'active' | 'edited' | 'deleted';
@@ -70,6 +82,7 @@ export interface ReportSnapshotPayload {
   frotas_hibernacao: FleetItem[];
   frotas_liberadas: FleetItem[];
   observacoes_extra: string;
+  anexos?: ReportAttachment[];
 }
 
 export interface ShiftReportForm {
@@ -102,6 +115,7 @@ export interface ShiftReportForm {
   frotasHibernacao: FleetItem[];
   frotasLiberadas: FleetItem[];
   observacoesExtra: string;
+  anexos: ReportAttachment[];
 }
 
 export interface ShiftReportDBRow {
@@ -135,6 +149,7 @@ export interface ShiftReportDBRow {
   frotas_hibernacao: FleetItem[];
   frotas_liberadas: FleetItem[];
   observacoes_extra: string;
+  anexos?: ReportAttachment[];
 }
 
 export interface ShiftReportRevisionRow {

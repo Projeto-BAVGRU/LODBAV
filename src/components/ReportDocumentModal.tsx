@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Download, Loader2, Printer, X } from 'lucide-react';
-import type { ShiftReportForm } from '../types/report';
+import type { ReportAttachment, ShiftReportForm } from '../types/report';
 import { formatDateBR } from '../utils/formatReport';
 import { downloadReportPdf, printReportPdf } from '../utils/generateReportPdf';
+import { AttachmentLightbox } from './ReportAttachmentsManager';
 import { ReportSheetBody } from './ReportSheetBody';
 
 interface ReportDocumentModalProps {
@@ -17,15 +18,22 @@ export const ReportDocumentModal: React.FC<ReportDocumentModalProps> = ({
   onNotify,
 }) => {
   const [busyAction, setBusyAction] = useState<'print' | 'pdf' | null>(null);
+  const [zoomedAttachment, setZoomedAttachment] = useState<ReportAttachment | null>(null);
 
   useEffect(() => {
     if (!form) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (zoomedAttachment) {
+          setZoomedAttachment(null);
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [form, onClose]);
+  }, [form, onClose, zoomedAttachment]);
 
   if (!form) return null;
 
@@ -140,7 +148,10 @@ export const ReportDocumentModal: React.FC<ReportDocumentModalProps> = ({
             <h4 className="text-center font-bold text-sm sm:text-[15px] tracking-wide uppercase text-slate-900 mb-3.5">
               LIVRO DE OCORRÊNCIA DIGITAL — RELATÓRIO DE TURNO
             </h4>
-            <ReportSheetBody form={form} />
+            <ReportSheetBody
+              form={form}
+              onPreviewAttachment={setZoomedAttachment}
+            />
           </div>
 
           {/* Rodapé timbrado Vibra */}
@@ -163,6 +174,10 @@ export const ReportDocumentModal: React.FC<ReportDocumentModalProps> = ({
           </div>
         </div>
       </div>
+      <AttachmentLightbox
+        attachment={zoomedAttachment}
+        onClose={() => setZoomedAttachment(null)}
+      />
     </div>
   );
 };

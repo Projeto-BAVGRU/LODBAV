@@ -10,6 +10,7 @@ import {
   handleListReports,
   handleRestoreReport,
   handleUpdateReport,
+  handleUploadReportAttachment,
   type ApiResult,
   type ServerEnv,
 } from './src/server/reportsApi.ts';
@@ -34,6 +35,7 @@ function getProcessEnv(): ServerEnv {
   return {
     SUPABASE_URL: process.env.SUPABASE_URL,
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    SUPABASE_SECRET_KEY: process.env.SUPABASE_SECRET_KEY,
   };
 }
 
@@ -69,6 +71,40 @@ async function startServer() {
       sendApiResult(
         res,
         await handleUploadCatalogAvatar(getProcessEnv(), getAuthHeader(req), bytes)
+      );
+    }
+  );
+
+  // Upload binário de anexos do relatório (fotos e PDF, até 10 MB, sem Base64)
+  app.post(
+    '/api/reports/attachments',
+    express.raw({
+      type: [
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+        'application/pdf',
+        'application/octet-stream',
+      ],
+      limit: '10.5mb',
+    }),
+    async (req: Request, res: Response) => {
+      const bytes =
+        req.body instanceof Buffer
+          ? new Uint8Array(req.body.buffer, req.body.byteOffset, req.body.byteLength)
+          : new Uint8Array(0);
+      const rawFileName =
+        typeof req.headers['x-file-name'] === 'string'
+          ? req.headers['x-file-name']
+          : undefined;
+      sendApiResult(
+        res,
+        await handleUploadReportAttachment(
+          getProcessEnv(),
+          getAuthHeader(req),
+          bytes,
+          rawFileName
+        )
       );
     }
   );

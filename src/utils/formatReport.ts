@@ -330,5 +330,16 @@ export function generateFormattedReport(
     lines.push('', b('OBSERVAÇÕES ADICIONAIS:'), form.observacoesExtra.trim());
   }
 
+  const anexos = Array.isArray(form.anexos) ? form.anexos : [];
+  if (anexos.length > 0) {
+    lines.push('', `${b('ANEXOS:')} ${anexos.length}`);
+    for (const att of anexos) {
+      const label = att.caption?.trim()
+        ? `${att.caption.trim()} (${att.fileName})`
+        : att.fileName;
+      lines.push(`- ${label}`);
+    }
+  }
+
   return lines.join('\n');
 }

@@ -25,9 +25,68 @@ function loadImage(src: string): Promise<HTMLImageElement> {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Não foi possível carregar o papel timbrado.'));
+    img.onerror = () => reject(new Error('Não foi possível carregar a imagem.'));
     img.src = src;
   });
+}
+
+async function loadAttachmentImageForPdf(url: string): Promise<{
+  dataUrl: string;
+  width: number;
+  height: number;
+} | null> {
+  if (
+    !url ||
+    (!url.startsWith('https://') &&
+      !url.startsWith('http://') &&
+      !url.startsWith('blob:'))
+  ) {
+    return null;
+  }
+
+  let objectUrlToRevoke: string | null = null;
+  try {
+    let sourceForImg = url;
+    if (!url.startsWith('blob:')) {
+      const res = await fetch(url, { mode: 'cors' });
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      objectUrlToRevoke = URL.createObjectURL(blob);
+      sourceForImg = objectUrlToRevoke;
+    }
+
+    const img = await loadImage(sourceForImg);
+    const natW = img.naturalWidth || img.width;
+    const natH = img.naturalHeight || img.height;
+    if (!natW || !natH) return null;
+
+    const maxSide = 1200;
+    const scale = Math.max(natW, natH) > maxSide ? maxSide / Math.max(natW, natH) : 1;
+    const targetW = Math.max(1, Math.round(natW * scale));
+    const targetH = Math.max(1, Math.round(natH * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    return {
+      dataUrl: canvas.toDataURL('image/jpeg', 0.84),
+      width: targetW,
+      height: targetH,
+    };
+  } catch {
+    return null;
+  } finally {
+    if (objectUrlToRevoke) {
+      URL.revokeObjectURL(objectUrlToRevoke);
+    }
+  }
 }
 
 async function getA4LetterheadDataUrl(): Promise<string | null> {
@@ -766,6 +825,144 @@ export async function generateReportPdfFile(
     drawMessageRow(ocorrenciasExtra);
   } else {
     drawEmptyRow('Nenhuma ocorrência adicional registrada.');
+  }
+
+  // 7) Anexos (somente quando houver anexos)
+  const anexos = Array.isArray(form.anexos) ? form.anexos : [];
+  if (anexos.length > 0) {
+    y += 3.8;
+    drawSectionBar(`Anexos (${anexos.length})`);
+    y += 2.6;
+
+    const imageAnexos = anexos.filter((att) => att.mimeType.startsWith('image/'));
+    const fallbackRefs: Array<{ tag: string; label: string }> = [];
+
+    if (imageAnexos.length > 0) {
+      const loadedImages = await Promise.all(
+        imageAnexos.map(async (att) => ({
+          att,
+          loaded: await loadAttachmentImageForPdf(att.url),
+        }))
+      );
+
+      const renderableImages = loadedImages.filter(
+        (entry): entry is {
+          att: (typeof imageAnexos)[number];
+          loaded: { dataUrl: string; width: number; height: number };
+        } => Boolean(entry.loaded)
+      );
+
+      for (const entry of loadedImages) {
+        if (!entry.loaded) {
+          const cap = entry.att.caption?.trim();
+          fallbackRefs.push({
+            tag: 'IMAGEM',
+            label: cap ? `${cap} — ${entry.att.fileName}` : entry.att.fileName,
+          });
+        }
+      }
+
+      const cardGapMm = 4;
+      const cardW = (CONTENT_WIDTH_MM - cardGapMm) / 2;
+      const imgBoxH = 48;
+
+      for (let i = 0; i < renderableImages.length; i += 2) {
+        const pair = renderableImages.slice(i, i + 2);
+
+        const pairMeta = pair.map(({ att, loaded }) => {
+          const captionText = att.caption?.trim() || '';
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.5);
+          const capLines = captionText
+            ? (doc.splitTextToSize(captionText, cardW - 4) as string[]).slice(0, 2)
+            : [];
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(6.8);
+          const fileLines = (
+            doc.splitTextToSize(att.fileName, cardW - 4) as string[]
+          ).slice(0, 1);
+          const footerH =
+            2.4 + capLines.length * 3.2 + (capLines.length > 0 ? 0.6 : 0) + fileLines.length * 2.9 + 1.8;
+          return { att, loaded, capLines, fileLines, footerH };
+        });
+
+        const rowCardH = imgBoxH + Math.max(...pairMeta.map((m) => m.footerH));
+        ensureSpace(rowCardH + 3.5);
+
+        pairMeta.forEach((meta, colIdx) => {
+          const cx = MARGIN_X_MM + colIdx * (cardW + cardGapMm);
+
+          // Card frame
+          doc.setFillColor(248, 250, 252);
+          doc.rect(cx, y, cardW, imgBoxH, 'F');
+          doc.setFillColor(255, 255, 255);
+          doc.rect(cx, y + imgBoxH, cardW, rowCardH - imgBoxH, 'F');
+          doc.setDrawColor(226, 232, 240);
+          doc.setLineWidth(0.25);
+          doc.rect(cx, y, cardW, rowCardH, 'S');
+          doc.line(cx, y + imgBoxH, cx + cardW, y + imgBoxH);
+
+          // Fit image preserving aspect ratio inside padded img box
+          const pad = 1.5;
+          const maxImgW = cardW - pad * 2;
+          const maxImgH = imgBoxH - pad * 2;
+          const ratio = Math.min(maxImgW / meta.loaded.width, maxImgH / meta.loaded.height);
+          const drawW = meta.loaded.width * ratio;
+          const drawH = meta.loaded.height * ratio;
+          const drawX = cx + (cardW - drawW) / 2;
+          const drawY = y + (imgBoxH - drawH) / 2;
+
+          doc.addImage(
+            meta.loaded.dataUrl,
+            'JPEG',
+            drawX,
+            drawY,
+            drawW,
+            drawH,
+            undefined,
+            'FAST'
+          );
+
+          // Caption + filename below
+          let ty = y + imgBoxH + 3.4;
+          if (meta.capLines.length > 0) {
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(7.5);
+            doc.setTextColor(15, 23, 42);
+            for (const line of meta.capLines) {
+              doc.text(line, cx + 2, ty);
+              ty += 3.2;
+            }
+            ty += 0.4;
+          }
+
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(6.8);
+          doc.setTextColor(100, 116, 139);
+          for (const line of meta.fileLines) {
+            doc.text(line, cx + 2, ty);
+            ty += 2.9;
+          }
+        });
+
+        y += rowCardH + 3.2;
+      }
+    }
+
+    const pdfAnexos = anexos.filter((att) => !att.mimeType.startsWith('image/'));
+    for (const att of pdfAnexos) {
+      const cap = att.caption?.trim();
+      fallbackRefs.push({
+        tag: 'PDF',
+        label: cap ? `${cap} — ${att.fileName}` : att.fileName,
+      });
+    }
+
+    if (fallbackRefs.length > 0) {
+      for (const ref of fallbackRefs) {
+        drawMessageRow(`[${ref.tag}] ${ref.label}`);
+      }
+    }
   }
 
   // Stamp metadata footer on every page directly above the bottom letterhead stripe

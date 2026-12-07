@@ -9,6 +9,7 @@ import {
   Eye,
   FileText,
   History,
+  Paperclip,
   RefreshCw,
   RotateCcw,
   Search,
@@ -366,10 +367,10 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
   const canNextPage = offset + PAGE_SIZE < total;
 
   return (
-    <div className="flex-1 w-full bg-white flex flex-col">
+    <div className="flex-1 w-full flex flex-col">
       {/* Navegação de abas em linha contínua (mesmo padrão do Gerenciar) */}
-      <div className="w-full bg-white border-b border-slate-200">
-        <div className="w-full px-4 sm:px-6 flex items-center gap-1 overflow-x-auto bg-white">
+      <div className="w-full bg-white/92 backdrop-blur-[2px] border-b border-slate-200">
+        <div className="w-full px-4 sm:px-6 flex items-center gap-1 overflow-x-auto">
           {SCOPE_TABS.map((tab) => {
             const isCurrent = tab.key === scope;
             const tabCount = counts[tab.key];
@@ -556,8 +557,8 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
       )}
 
       {/* Planilha Full-Width Edge-to-Edge */}
-      <div className="w-full flex-1 overflow-x-auto bg-white">
-        <table className="w-full text-left border-collapse">
+      <div className="w-full flex-1 overflow-x-auto">
+        <table className="w-full text-left border-collapse bg-white/92">
           <thead className="bg-emerald-900 text-white">
             <tr className="border-b border-emerald-950">
               <th className="py-2.5 pl-4 sm:pl-6 pr-3 text-[11px] font-semibold uppercase tracking-wider w-20 border-r border-emerald-800/70">
@@ -669,6 +670,7 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
                   (Array.isArray(row.frotas_fora_servico) ? row.frotas_fora_servico.length : 0) +
                   (Array.isArray(row.frotas_hibernacao) ? row.frotas_hibernacao.length : 0) +
                   (Array.isArray(row.frotas_liberadas) ? row.frotas_liberadas.length : 0);
+                const anexosCount = Array.isArray(row.anexos) ? row.anexos.length : 0;
 
                 return (
                   <tr
@@ -743,6 +745,18 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
                         <span className={frotasCount > 0 ? 'font-semibold text-slate-900' : 'text-slate-500'}>
                           {frotasCount} frotas
                         </span>
+                        {anexosCount > 0 && (
+                          <>
+                            <span className="text-slate-300">·</span>
+                            <span
+                              className="inline-flex items-center gap-0.5 font-semibold text-emerald-800"
+                              title={`${anexosCount} ${anexosCount === 1 ? 'anexo' : 'anexos'}`}
+                            >
+                              <Paperclip className="w-3 h-3" />
+                              {anexosCount}
+                            </span>
+                          </>
+                        )}
                       </div>
                       {row.observacoes_extra?.trim() && (
                         <div className="text-[11px] text-slate-500 truncate max-w-xs mt-0.5">

@@ -5,6 +5,7 @@ import type {
   AuthUser,
   FleetItem,
   JetLeakItem,
+  ReportAttachment,
   ReportSnapshotPayload,
   ReportsRegistryScope,
   ShiftReportDBRow,
@@ -20,6 +21,7 @@ import { requireAuthenticatedMember } from './catalogAuthApi';
 export interface ServerEnv {
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  SUPABASE_SECRET_KEY?: string;
 }
 
 export interface ReportListQuery {
@@ -54,9 +56,108 @@ const VALID_ABSENCE_REASONS = new Set<AbsenceReasonType>([
   'saida_turno',
 ]);
 const ALLOWED_SHIFTS = new Set(['1º Turno', '2º Turno', '3º Turno']);
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB
+const ALLOWED_ATTACHMENT_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+]);
+
+function detectAttachmentFileType(
+  bytes: Uint8Array
+): { mime: string; ext: string } | null {
+  if (bytes.byteLength < 5) return null;
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { mime: 'image/jpeg', ext: 'jpg' };
+  }
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes.byteLength >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return { mime: 'image/png', ext: 'png' };
+  }
+  // WebP: RIFF....WEBP
+  if (
+    bytes.byteLength >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return { mime: 'image/webp', ext: 'webp' };
+  }
+  // PDF: %PDF-
+  if (
+    bytes[0] === 0x25 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x44 &&
+    bytes[3] === 0x46 &&
+    bytes[4] === 0x2d
+  ) {
+    return { mime: 'application/pdf', ext: 'pdf' };
+  }
+  return null;
+}
+
+function sanitizeDisplayFileName(raw: string | undefined, fallbackExt: string): string {
+  const decoded = (() => {
+    if (!raw) return '';
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  })();
+  const base = decoded
+    .replace(/[\r\n\t]/g, ' ')
+    .replace(/[\\/]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+  return base || `anexo.${fallbackExt}`;
+}
+
+function isSafeAttachmentUrl(rawUrl: string, supabaseUrl?: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return false;
+    }
+    if (supabaseUrl) {
+      const allowedOrigin = new URL(supabaseUrl).origin;
+      if (
+        parsed.origin !== allowedOrigin ||
+        !parsed.pathname.includes('/storage/v1/object/')
+      ) {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export function cleanEnvValue(val: string | undefined): string {
   return (val || '').trim().replace(/^["']+|["']+$/g, '').trim();
+}
+
+export function resolveServerSupabaseKey(env: ServerEnv): string {
+  return cleanEnvValue(env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY);
 }
 
 export function getKeyFormat(
@@ -73,7 +174,7 @@ export function getSupabaseAdminResult(
   env: ServerEnv
 ): { client: SupabaseClient; url: string } | { errorResult: ApiResult } {
   const url = cleanEnvValue(env.SUPABASE_URL);
-  const serviceKey = cleanEnvValue(env.SUPABASE_SERVICE_ROLE_KEY);
+  const serviceKey = resolveServerSupabaseKey(env);
 
   if (!url || !serviceKey) {
     return {
@@ -326,9 +427,64 @@ function sanitizeJetLeakList(input: unknown): JetLeakItem[] | null {
   return sanitized;
 }
 
+function sanitizeAttachmentList(
+  input: unknown,
+  supabaseUrl?: string
+): ReportAttachment[] | null {
+  if (!Array.isArray(input) || input.length > 50) {
+    return null;
+  }
+
+  const sanitized: ReportAttachment[] = [];
+  for (const item of input) {
+    if (!item || typeof item !== 'object') {
+      return null;
+    }
+    const record = item as Record<string, unknown>;
+    const id = asBoundedString(record.id, 64);
+    const url = asBoundedString(record.url, 2000);
+    const fileName = asBoundedString(record.fileName, 160);
+    const mimeType = asBoundedString(record.mimeType, 80);
+    const sizeBytes = Number(record.sizeBytes);
+    const uploadedAt = asBoundedString(record.uploadedAt, 64) || new Date().toISOString();
+
+    // Bloqueia explicitamente URLs data: (Base64), javascript: ou origens externas
+    if (
+      !id ||
+      !url ||
+      !isSafeAttachmentUrl(url, supabaseUrl) ||
+      !fileName ||
+      !ALLOWED_ATTACHMENT_MIMES.has(mimeType) ||
+      !Number.isFinite(sizeBytes) ||
+      sizeBytes < 0 ||
+      sizeBytes > MAX_ATTACHMENT_BYTES
+    ) {
+      return null;
+    }
+
+    const storagePath = asBoundedString(record.storagePath, 300);
+    const caption = asBoundedString(record.caption, 200);
+    const uploadedByName = asBoundedString(record.uploadedByName, 150);
+
+    sanitized.push({
+      id,
+      url,
+      ...(storagePath ? { storagePath } : {}),
+      fileName,
+      mimeType,
+      sizeBytes: Math.round(sizeBytes),
+      ...(caption ? { caption } : {}),
+      uploadedAt,
+      ...(uploadedByName ? { uploadedByName } : {}),
+    });
+  }
+  return sanitized;
+}
+
 export function parseReportPayload(
   body: unknown,
-  author?: AuthUser
+  author?: AuthUser,
+  supabaseUrl?: string
 ): ParsedReportPayload | null {
   if (!body || typeof body !== 'object') {
     return null;
@@ -347,6 +503,7 @@ export function parseReportPayload(
   const frotasFora = sanitizeFleetList(b.frotasForaServico ?? []);
   const frotasHib = sanitizeFleetList(b.frotasHibernacao ?? []);
   const frotasLib = sanitizeFleetList(b.frotasLiberadas ?? []);
+  const anexos = sanitizeAttachmentList(b.anexos ?? [], supabaseUrl);
 
   if (
     !ausencias ||
@@ -354,7 +511,8 @@ export function parseReportPayload(
     !vazamentosLista ||
     !frotasFora ||
     !frotasHib ||
-    !frotasLib
+    !frotasLib ||
+    !anexos
   ) {
     return null;
   }
@@ -380,6 +538,7 @@ export function parseReportPayload(
     frotas_hibernacao: frotasHib,
     frotas_liberadas: frotasLib,
     observacoes_extra: asBoundedString(b.observacoesExtra, 4000),
+    anexos,
     updated_at: new Date().toISOString(),
     ...(author
       ? {
@@ -407,6 +566,7 @@ function toSnapshotFromParsed(p: ParsedReportPayload): ReportSnapshotPayload {
     frotas_hibernacao: p.frotas_hibernacao,
     frotas_liberadas: p.frotas_liberadas,
     observacoes_extra: p.observacoes_extra,
+    anexos: p.anexos ?? [],
   };
 }
 
@@ -443,6 +603,9 @@ function matchesSearchTerm(row: ShiftReportDBRow, normalizedQuery: string): bool
     ...(Array.isArray(row.frotas_liberadas)
       ? row.frotas_liberadas.map((f) => `${f.prefixo} ${f.motivo} ${f.descricao || ''}`)
       : []),
+    ...(Array.isArray(row.anexos)
+      ? row.anexos.map((ax) => `${ax.fileName} ${ax.caption || ''}`)
+      : []),
   ];
 
   const joined = normalizeSearchText(haystacks.join(' '));
@@ -476,7 +639,7 @@ async function ensureOriginalRevisionBackfill(
 
 export function handleHealth(env: ServerEnv): ApiResult {
   const url = cleanEnvValue(env.SUPABASE_URL);
-  const serviceKey = cleanEnvValue(env.SUPABASE_SERVICE_ROLE_KEY);
+  const serviceKey = resolveServerSupabaseKey(env);
   const keyFormat = getKeyFormat(serviceKey);
 
   let urlHost = '';
@@ -618,7 +781,7 @@ export async function handleCreateReport(
   const auth = await requireAuthenticatedMember(env, authHeader);
   if ('errorResult' in auth) return auth.errorResult;
 
-  const payload = parseReportPayload(rawBody, auth.user);
+  const payload = parseReportPayload(rawBody, auth.user, auth.supabaseUrl);
   if (!payload) {
     return { status: 400, body: { error: 'Dados do relatório inválidos.' } };
   }
@@ -694,7 +857,7 @@ export async function handleUpdateReport(
     };
   }
 
-  const payload = parseReportPayload(rawBody);
+  const payload = parseReportPayload(rawBody, undefined, auth.supabaseUrl);
   if (!payload) {
     return { status: 400, body: { error: 'Dados do relatório inválidos.' } };
   }
@@ -1025,4 +1188,80 @@ export async function handleRestoreReport(
   }
 
   return { status: 200, body: { restored: true, id, report: updatedData } };
+}
+
+// ============================================================================
+// Upload Seguro de Anexos de Relatório (Binário + Magic Bytes + Supabase Storage)
+// ============================================================================
+
+export async function handleUploadReportAttachment(
+  env: ServerEnv,
+  authHeader: string | undefined,
+  rawBytes: Uint8Array,
+  rawFileNameHeader?: string
+): Promise<ApiResult> {
+  const auth = await requireAuthenticatedMember(env, authHeader);
+  if ('errorResult' in auth) return auth.errorResult;
+
+  if (!rawBytes || rawBytes.byteLength === 0) {
+    return { status: 400, body: { error: 'Arquivo de anexo vazio.' } };
+  }
+  if (rawBytes.byteLength > MAX_ATTACHMENT_BYTES) {
+    return {
+      status: 413,
+      body: { error: 'O anexo excede o limite máximo de 10 MB.' },
+    };
+  }
+
+  const detected = detectAttachmentFileType(rawBytes);
+  if (!detected) {
+    return {
+      status: 400,
+      body: {
+        error: 'Formato não suportado. Envie imagens JPEG, PNG, WebP ou documentos PDF.',
+      },
+    };
+  }
+
+  const now = new Date();
+  const monthPrefix = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  const attachmentId = crypto.randomUUID();
+  const storagePath = `${monthPrefix}/${attachmentId}.${detected.ext}`;
+
+  const { error: uploadErr } = await auth.client.storage
+    .from('report-attachments')
+    .upload(storagePath, rawBytes, {
+      contentType: detected.mime,
+      upsert: false,
+      cacheControl: '31536000',
+    });
+
+  if (uploadErr) {
+    return {
+      status: 500,
+      body: {
+        error: `Falha ao enviar anexo para o Storage (${uploadErr.message}). Execute o script supabase/schema.sql atualizado para criar o bucket "report-attachments".`,
+      },
+    };
+  }
+
+  const { data: publicData } = auth.client.storage
+    .from('report-attachments')
+    .getPublicUrl(storagePath);
+
+  const attachment: ReportAttachment = {
+    id: attachmentId,
+    url: publicData.publicUrl,
+    storagePath,
+    fileName: sanitizeDisplayFileName(rawFileNameHeader, detected.ext),
+    mimeType: detected.mime,
+    sizeBytes: rawBytes.byteLength,
+    uploadedAt: now.toISOString(),
+    uploadedByName: auth.user.nome,
+  };
+
+  return {
+    status: 201,
+    body: { attachment },
+  };
 }

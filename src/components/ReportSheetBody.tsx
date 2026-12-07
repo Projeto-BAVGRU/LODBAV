@@ -1,12 +1,19 @@
 import React from 'react';
 import {
   ClipboardCheck,
+  ExternalLink,
   FileText,
+  Paperclip,
   ShieldAlert,
   Truck,
   Users,
 } from 'lucide-react';
-import { AbsenceReasonType, FleetItem, ShiftReportForm } from '../types/report';
+import {
+  AbsenceReasonType,
+  FleetItem,
+  ReportAttachment,
+  ShiftReportForm,
+} from '../types/report';
 import {
   calculateDateRangePeriod,
   formatDateBR,
@@ -16,6 +23,7 @@ import { buildVersionStampInfo } from '../utils/reportMapper';
 
 interface ReportSheetBodyProps {
   form: ShiftReportForm;
+  onPreviewAttachment?: (attachment: ReportAttachment) => void;
 }
 
 function getAbsenceReasonMeta(motivo: AbsenceReasonType): {
@@ -31,7 +39,10 @@ function getAbsenceReasonMeta(motivo: AbsenceReasonType): {
   return { label: 'Não Justificado', textClass: 'text-red-700' };
 }
 
-export const ReportSheetBody: React.FC<ReportSheetBodyProps> = ({ form }) => {
+export const ReportSheetBody: React.FC<ReportSheetBodyProps> = ({
+  form,
+  onPreviewAttachment,
+}) => {
   const parsed = parseShiftPeriod(form.periodo);
   const dataFormatada = formatDateBR(form.dataTurno) || 'Não informada';
   const turnoName = (form.turno || parsed.turno || '').trim() || 'Não informado';
@@ -50,6 +61,9 @@ export const ReportSheetBody: React.FC<ReportSheetBodyProps> = ({ form }) => {
   const frotasLiberadas = form.frotasLiberadas;
 
   const ocorrenciasExtra = form.observacoesExtra.trim();
+  const anexos = Array.isArray(form.anexos) ? form.anexos : [];
+  const imageAnexos = anexos.filter((a) => a.mimeType.startsWith('image/'));
+  const fileAnexos = anexos.filter((a) => !a.mimeType.startsWith('image/'));
   const versionStamp = buildVersionStampInfo(form);
 
   const renderFleetSubTable = (
@@ -524,6 +538,109 @@ export const ReportSheetBody: React.FC<ReportSheetBodyProps> = ({ form }) => {
           </div>
         )}
       </section>
+
+      {/* Anexos */}
+      {anexos.length > 0 && (
+        <section>
+          <div className="h-[22px] px-2.5 bg-emerald-50/70 border-l-[3px] border-emerald-700 border-b border-emerald-200/80 flex items-center justify-between">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Paperclip className="w-3 h-3 text-emerald-800 shrink-0" />
+              <h4 className="text-[10px] font-bold uppercase tracking-wider text-emerald-950 truncate leading-none">
+                Anexos ({anexos.length})
+              </h4>
+            </div>
+          </div>
+
+          {imageAnexos.length > 0 && (
+            <div className="grid grid-cols-2 gap-2.5 pt-2">
+              {imageAnexos.map((att) => {
+                const isSafe =
+                  att.url.startsWith('https://') ||
+                  att.url.startsWith('http://') ||
+                  att.url.startsWith('blob:');
+                if (!isSafe) return null;
+                return (
+                  <div
+                    key={att.id}
+                    className="break-inside-avoid border border-slate-200 rounded-[4px] overflow-hidden bg-white"
+                  >
+                    {onPreviewAttachment ? (
+                      <button
+                        type="button"
+                        onClick={() => onPreviewAttachment(att)}
+                        className="block w-full h-[140px] bg-slate-50 overflow-hidden cursor-pointer hover:opacity-95 transition-opacity"
+                        title="Clique para ampliar"
+                      >
+                        <img
+                          src={att.url}
+                          alt={att.caption || att.fileName}
+                          className="w-full h-full object-contain"
+                        />
+                      </button>
+                    ) : (
+                      <div className="w-full h-[140px] bg-slate-50 overflow-hidden flex items-center justify-center">
+                        <img
+                          src={att.url}
+                          alt={att.caption || att.fileName}
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
+                    )}
+                    <div className="px-2 py-1.5 border-t border-slate-100 bg-slate-50/50">
+                      {att.caption?.trim() && (
+                        <p className="text-[10px] font-semibold text-slate-900 leading-snug break-words">
+                          {att.caption.trim()}
+                        </p>
+                      )}
+                      <p className="text-[9px] text-slate-500 truncate">
+                        {att.fileName}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {fileAnexos.length > 0 && (
+            <div className="mt-2 divide-y divide-slate-100 border-t border-slate-200">
+              {fileAnexos.map((att) => {
+                const isSafe =
+                  att.url.startsWith('https://') ||
+                  att.url.startsWith('http://') ||
+                  att.url.startsWith('blob:');
+                return (
+                  <div
+                    key={att.id}
+                    className="py-1.5 px-2.5 flex items-center justify-between gap-2 text-[10px] break-inside-avoid"
+                  >
+                    <div className="min-w-0 flex items-center gap-2">
+                      <span className="font-mono text-[9px] font-bold uppercase text-rose-700 shrink-0">
+                        PDF
+                      </span>
+                      <span className="font-semibold text-slate-800 truncate">
+                        {att.caption?.trim() ? `${att.caption.trim()} — ` : ''}
+                        <span className="font-normal text-slate-600">{att.fileName}</span>
+                      </span>
+                    </div>
+                    {isSafe && (
+                      <a
+                        href={att.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[9.5px] font-semibold text-emerald-700 hover:underline shrink-0 print:hidden"
+                      >
+                        Abrir
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 };

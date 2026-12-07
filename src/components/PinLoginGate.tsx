@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   Database,
@@ -41,85 +41,31 @@ const FourDigitPinInput: React.FC<FourDigitPinInputProps> = ({
   autoFocus,
   onComplete,
 }) => {
-  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
-  const digits = [0, 1, 2, 3].map((i) => value[i] ?? '');
-
-  const setDigitAt = (index: number, raw: string) => {
-    const clean = raw.replace(/\D/g, '');
-    if (!clean) {
-      const nextArr = [...digits];
-      nextArr[index] = '';
-      onChange(nextArr.join(''));
-      return;
-    }
-
-    if (clean.length > 1) {
-      const pasted = clean.slice(0, 4);
-      onChange(pasted);
-      const focusIdx = Math.min(pasted.length, 3);
-      inputRefs.current[focusIdx]?.focus();
-      if (pasted.length === 4) {
-        onComplete?.(pasted);
-      }
-      return;
-    }
-
-    const nextArr = [...digits];
-    nextArr[index] = clean[0];
-    const joined = nextArr.join('');
-    onChange(joined);
-
-    if (index < 3) {
-      inputRefs.current[index + 1]?.focus();
-    } else if (joined.length === 4) {
-      onComplete?.(joined);
-    }
-  };
-
-  const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace') {
-      if (digits[index]) {
-        const nextArr = [...digits];
-        nextArr[index] = '';
-        onChange(nextArr.join(''));
-      } else if (index > 0) {
-        const nextArr = [...digits];
-        nextArr[index - 1] = '';
-        onChange(nextArr.join(''));
-        inputRefs.current[index - 1]?.focus();
-      }
-      e.preventDefault();
-    } else if (e.key === 'ArrowLeft' && index > 0) {
-      inputRefs.current[index - 1]?.focus();
-    } else if (e.key === 'ArrowRight' && index < 3) {
-      inputRefs.current[index + 1]?.focus();
+  const handleChange = (raw: string) => {
+    const clean = raw.replace(/\D/g, '').slice(0, 4);
+    onChange(clean);
+    if (clean.length === 4) {
+      onComplete?.(clean);
     }
   };
 
   return (
-    <div className="grid grid-cols-4 gap-2.5">
-      {digits.map((digit, idx) => (
-        <input
-          key={idx}
-          ref={(el) => {
-            inputRefs.current[idx] = el;
-          }}
-          id={`${idPrefix}-${idx}`}
-          type={masked ? 'password' : 'text'}
-          inputMode="numeric"
-          pattern="[0-9]*"
-          autoComplete="one-time-code"
-          maxLength={4}
-          autoFocus={autoFocus && idx === 0}
-          disabled={disabled}
-          value={digit}
-          onChange={(e) => setDigitAt(idx, e.target.value)}
-          onKeyDown={(e) => handleKeyDown(idx, e)}
-          onFocus={(e) => e.currentTarget.select()}
-          aria-label={`Dígito ${idx + 1} do PIN`}
-          className="h-12 w-full text-center text-lg font-mono-report font-bold tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 focus:border-emerald-700 disabled:bg-slate-100 transition"
-        />
-      ))}
+    <div>
+      <input
+        id={`${idPrefix}-0`}
+        type={masked ? 'password' : 'text'}
+        inputMode="numeric"
+        pattern="[0-9]*"
+        autoComplete="one-time-code"
+        maxLength={4}
+        autoFocus={autoFocus}
+        disabled={disabled}
+        value={value}
+        placeholder="Digite 4 dígitos"
+        onChange={(e) => handleChange(e.target.value)}
+        aria-label="PIN de 4 dígitos"
+        className="w-full h-10 px-3 text-sm font-mono-report font-semibold tracking-[0.25em] tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 focus:border-emerald-700 disabled:bg-slate-100 transition placeholder:tracking-normal placeholder:font-sans placeholder:font-normal placeholder:text-sm placeholder:text-slate-400"
+      />
     </div>
   );
 };
@@ -251,30 +197,22 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden">
-        <div className="bg-emerald-950 text-white px-6 py-6 border-b border-emerald-800">
-          <div className="flex items-center justify-between gap-4">
+    <div className="relative z-10 min-h-screen flex flex-col items-center justify-center p-4">
+      <div className="w-full max-w-[340px] bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden">
+        <div className="bg-emerald-950 text-white px-5 py-5 border-b border-emerald-800">
+          <div className="flex items-center justify-center">
             <img
               src="/assets/aistudio/vlogo11-removebg-preview_8b4ec160.png"
               alt="Vibra Energia"
-              className="h-8 w-auto object-contain block"
+              className="h-7 w-auto object-contain block"
             />
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-200">
-              Acesso Operacional
-            </span>
           </div>
-          <h1 className="mt-4 text-lg font-bold tracking-tight leading-snug">
+          <h1 className="mt-3 text-center text-base font-bold tracking-tight leading-snug">
             Livro de Ocorrência Digital
           </h1>
-          <p className="text-xs text-emerald-200/90 mt-0.5">
-            {status?.needsBootstrap
-              ? 'Primeiro acesso — defina o Supervisor administrador'
-              : 'Identifique-se com seu nome e PIN de 4 dígitos'}
-          </p>
         </div>
 
-        <div className="p-6">
+        <div className="p-5">
           {loadingStatus ? (
             <div className="py-10 flex flex-col items-center justify-center gap-3 text-slate-600">
               <Loader2 className="w-7 h-7 animate-spin text-emerald-800" />
@@ -344,7 +282,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
                   value={selectedName}
                   onChange={(e) => setSelectedName(e.target.value)}
                   placeholder="Ex.: Carlos Silva"
-                  className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
                 />
               </div>
 

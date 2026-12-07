@@ -16,6 +16,7 @@ import {
   getKeyFormat,
   getSupabaseAdminResult,
   mapSchemaError,
+  resolveServerSupabaseKey,
   type ApiResult,
   type ServerEnv,
 } from './reportsApi';
@@ -500,7 +501,7 @@ async function createSessionForMember(
 
 export async function handleAuthStatus(env: ServerEnv): Promise<ApiResult> {
   const url = cleanEnvValue(env.SUPABASE_URL);
-  const serviceKey = cleanEnvValue(env.SUPABASE_SERVICE_ROLE_KEY);
+  const serviceKey = resolveServerSupabaseKey(env);
   const keyFormat = getKeyFormat(serviceKey);
 
   if (!url || !serviceKey || keyFormat === 'sb_publishable') {

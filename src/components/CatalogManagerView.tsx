@@ -472,10 +472,10 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
   }, [activeCount, items.length, activeTabMeta.label, onStatsChange]);
 
   return (
-    <div className="flex-1 w-full bg-white flex flex-col">
+    <div className="flex-1 w-full flex flex-col">
       {/* Navegação de abas de categoria em linha contínua */}
-      <div className="w-full bg-white border-b border-slate-200">
-        <div className="w-full px-4 sm:px-6 flex items-center gap-1 overflow-x-auto bg-white">
+      <div className="w-full bg-white/92 backdrop-blur-[2px] border-b border-slate-200">
+        <div className="w-full px-4 sm:px-6 flex items-center gap-1 overflow-x-auto">
           {TABS.map((tab) => {
             const isCurrent = tab.key === activeTab;
             return (
@@ -574,8 +574,8 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
       )}
 
       {/* Planilha Full-Width Edge-to-Edge */}
-      <div className="w-full flex-1 overflow-x-auto bg-white">
-        <table className="w-full text-left border-collapse">
+      <div className="w-full flex-1 overflow-x-auto">
+        <table className="w-full text-left border-collapse bg-white/92">
           <thead className="bg-emerald-900 text-white">
             <tr className="border-b border-emerald-950">
               <th className="py-2.5 pl-4 sm:pl-6 pr-3 text-[11px] font-semibold uppercase tracking-wider w-12 border-r border-emerald-800/70">
