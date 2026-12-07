@@ -353,66 +353,83 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
 
       {shouldShowDropdown &&
         createPortal(
-          <div
-            ref={menuRef}
-            role="listbox"
-            style={dropdownStyle}
-            className="z-[9999] bg-white border border-slate-200 rounded-lg shadow-xl overflow-y-auto py-1"
-          >
-            {filteredOptions.length > 0 ? (
-              filteredOptions.map((opt, idx) => {
-                const active = idx === highlightIndex;
-                const isSelected =
-                  normalizeSearch(opt.value) === normalizeSearch(value);
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      handleSelect(opt);
-                    }}
-                    onMouseEnter={() => setHighlightIndex(idx)}
-                    className={`w-full px-3 py-2 text-left flex items-center gap-2.5 transition cursor-pointer ${
-                      active
-                        ? 'bg-emerald-50 text-emerald-950'
-                        : 'text-slate-800 hover:bg-slate-50'
-                    }`}
-                  >
-                    {opt.showAvatar && (
-                      <PersonAvatar
-                        name={opt.label}
-                        avatarUrl={opt.avatarUrl}
-                        size="sm"
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div
-                        className={`text-sm leading-tight truncate ${
-                          mode === 'fleet' || mode === 'island'
-                            ? 'font-mono-report font-semibold tracking-tight'
-                            : 'font-medium'
-                        } ${isSelected ? 'text-emerald-800 font-semibold' : ''}`}
+          (() => {
+            const hasAvatarOptions = filteredOptions.some((o) => o.showAvatar);
+            return (
+              <div
+                ref={menuRef}
+                role="listbox"
+                style={dropdownStyle}
+                className={`z-[9999] bg-white border border-slate-200 rounded-lg shadow-xl overflow-x-hidden overflow-y-auto ${
+                  hasAvatarOptions ? 'py-0 divide-y divide-slate-100' : 'py-1'
+                }`}
+              >
+                {filteredOptions.length > 0 ? (
+                  filteredOptions.map((opt, idx) => {
+                    const active = idx === highlightIndex;
+                    const isSelected =
+                      normalizeSearch(opt.value) === normalizeSearch(value);
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          handleSelect(opt);
+                        }}
+                        onMouseEnter={() => setHighlightIndex(idx)}
+                        className={`w-full text-left flex transition cursor-pointer ${
+                          opt.showAvatar
+                            ? 'p-0 pr-3 h-12 items-stretch gap-3 overflow-hidden'
+                            : 'px-3 py-2 items-center gap-2.5'
+                        } ${
+                          active
+                            ? 'bg-emerald-50 text-emerald-950'
+                            : 'text-slate-800 hover:bg-slate-50'
+                        }`}
                       >
-                        {opt.label}
-                      </div>
-                      {opt.subtitle && (
-                        <div className="text-[11px] text-slate-500 truncate mt-0.5">
-                          {opt.subtitle}
+                        {opt.showAvatar && (
+                          <PersonAvatar
+                            name={opt.label}
+                            avatarUrl={opt.avatarUrl}
+                            size="full"
+                            shape="square"
+                            className="h-full w-12"
+                          />
+                        )}
+                        <div
+                          className={`min-w-0 flex-1 ${
+                            opt.showAvatar ? 'flex flex-col justify-center py-1' : ''
+                          }`}
+                        >
+                          <div
+                            className={`text-sm leading-tight truncate ${
+                              mode === 'fleet' || mode === 'island'
+                                ? 'font-mono-report font-semibold tracking-tight'
+                                : 'font-medium'
+                            } ${isSelected ? 'text-emerald-800 font-semibold' : ''}`}
+                          >
+                            {opt.label}
+                          </div>
+                          {opt.subtitle && (
+                            <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                              {opt.subtitle}
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  </button>
-                );
-              })
-            ) : (
-              <div className="px-3 py-2.5 text-xs text-slate-500">
-                {emptyHint}
+                      </button>
+                    );
+                  })
+                ) : (
+                  <div className="px-3 py-2.5 text-xs text-slate-500">
+                    {emptyHint}
+                  </div>
+                )}
               </div>
-            )}
-          </div>,
+            );
+          })(),
           document.body
         )}
     </div>

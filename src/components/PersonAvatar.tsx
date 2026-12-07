@@ -3,7 +3,8 @@ import React, { useState } from 'react';
 interface PersonAvatarProps {
   name: string;
   avatarUrl?: string | null;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'full';
+  shape?: 'circle' | 'square';
   className?: string;
 }
 
@@ -41,17 +42,22 @@ const SIZE_CLASSES: Record<NonNullable<PersonAvatarProps['size']>, string> = {
   sm: 'w-7 h-7 text-[11px]',
   md: 'w-9 h-9 text-xs',
   lg: 'w-14 h-14 text-base',
+  full: 'w-12 h-12 text-sm',
 };
 
 export const PersonAvatar: React.FC<PersonAvatarProps> = ({
   name,
   avatarUrl,
   size = 'sm',
+  shape = 'circle',
   className = '',
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const showImage = Boolean(avatarUrl && !imgFailed);
   const sizeClass = SIZE_CLASSES[size];
+  const radiusClass = shape === 'square' ? 'rounded-none' : 'rounded-full';
+  const imgBorderClass =
+    shape === 'square' ? 'border-r border-slate-200/80' : 'border border-slate-200';
 
   if (showImage && avatarUrl) {
     return (
@@ -60,7 +66,7 @@ export const PersonAvatar: React.FC<PersonAvatarProps> = ({
         alt={name}
         referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}
-        className={`${sizeClass} rounded-full object-cover shrink-0 border border-slate-200 bg-slate-100 ${className}`}
+        className={`${sizeClass} ${radiusClass} object-cover shrink-0 ${imgBorderClass} bg-slate-100 ${className}`}
       />
     );
   }
@@ -69,7 +75,7 @@ export const PersonAvatar: React.FC<PersonAvatarProps> = ({
   return (
     <span
       aria-hidden="true"
-      className={`${sizeClass} ${palette} rounded-full inline-flex items-center justify-center font-bold tracking-tight shrink-0 select-none ${className}`}
+      className={`${sizeClass} ${palette} ${radiusClass} inline-flex items-center justify-center font-bold tracking-tight shrink-0 select-none ${className}`}
     >
       {getInitials(name)}
     </span>
