@@ -1,0 +1,6 @@
+{
+  "name": "Livro de Ocorrência Digital — Relatório de Turno",
+  "description": "Aplicação web para padronização de Relatório de Turno e Livro de Ocorrência Digital.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
