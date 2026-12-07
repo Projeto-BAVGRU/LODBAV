@@ -37,3 +37,7 @@ O arquivo `wrangler.jsonc` direciona `/api/*` para o Worker (`src/worker.ts`) vi
    npm run build
    npm start
    ```
+
+## 4. Documentação de Layout e Estilo Visual
+- Consulte [`docs/DESIGN_SYSTEM.md`](./docs/DESIGN_SYSTEM.md) para o guia completo de paleta de cores, tipografia, raios de borda (`4px`), fundo técnico, seções expansíveis, listas suspensas com foto quadrada edge-to-edge, modais compactos, responsividade e regras de filtragem.
+

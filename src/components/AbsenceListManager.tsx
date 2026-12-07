@@ -173,10 +173,12 @@ export const AbsenceListManager: React.FC<AbsenceListManagerProps> = ({
                               </label>
                               <SmartCombobox
                                 mode="person"
+                                showChevron
                                 value={editNome}
                                 onChange={setEditNome}
                                 options={collaboratorOptions}
                                 placeholder="Nome do colaborador"
+                                emptyHint="Nenhuma pessoa cadastrada em Gerenciar."
                                 inputClassName="w-full px-2.5 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                               />
                             </div>
@@ -332,10 +334,12 @@ export const AbsenceListManager: React.FC<AbsenceListManagerProps> = ({
               </label>
               <SmartCombobox
                 mode="person"
+                showChevron
                 value={nome}
                 onChange={setNome}
                 options={collaboratorOptions}
                 placeholder="Digite ou selecione o colaborador"
+                emptyHint="Nenhuma pessoa cadastrada em Gerenciar."
                 inputClassName="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>

@@ -1,0 +1,171 @@
+# Guia de Layout e Estilo Visual — Livro de Ocorrência Digital
+
+Este documento consolida todos os padrões visuais, tokens de estilo, componentes e regras de interação adotados no **Livro de Ocorrência Digital — Relatório de Turno**, garantindo consistência total em novas telas, módulos e evoluções do sistema.
+
+---
+
+## 1. Identidade Visual e Paleta de Cores
+
+A interface segue uma estética **operacional limpa e técnica**, inspirada na identidade visual da **Vibra Energia**, priorizando alto contraste, leitura rápida em turno e hierarquia sem ruído visual.
+
+| Papel | Classe Tailwind | Hex de Referência | Uso Principal |
+| :--- | :--- | :--- | :--- |
+| **Primária Escura (Cabeçalho)** | `bg-emerald-950` | `#022c22` | Barra superior, cabeçalho de modais de autenticação, destaques institucionais |
+| **Primária Ação** | `bg-emerald-900` / `hover:bg-emerald-800` | `#064e3b` / `#065f46` | Botões principais ("Concluir", "Entrar no Turno", "Salvar") |
+| **Destaque Ativo / Foco** | `emerald-700` / `bg-emerald-50` | `#047857` / `#ecfdf5` | Anel de foco (`focus:ring-emerald-700`), seção aberta, item ativo em listas |
+| **Acento Secundário (Vibra)** | `text-amber-400` / `bg-amber-50` | `#fbbf24` / `#fffbeb` | Ícones de destaque sobre fundo escuro, alertas de atenção e avisos operacionais |
+| **Superfície Principal** | `bg-white` | `#ffffff` | Cartões, seções, campos de texto, dropdowns e modais |
+| **Superfície Neutra** | `bg-slate-50` / `bg-slate-100` | `#f8fafc` / `#f1f5f9` | Cabeçalhos recolhidos, áreas secundárias, fundo de fallback |
+| **Bordas Padrão** | `border-slate-200` / `border-slate-300` | `#e2e8f0` / `#cbd5e1` | Contornos de cartões, inputs e divisórias (`divide-slate-100`) |
+| **Texto Principal / Secundário** | `text-slate-900` / `text-slate-500` | `#0f172a` / `#64748b` | Títulos, valores preenchidos, rótulos e subtítulos |
+| **Erro / Obrigatório** | `text-red-700` / `border-red-400` / `bg-red-50` | `#b91c1c` / `#f87171` / `#fef2f2` | Validação de campos obrigatórios, bordas de erro e banners de falha |
+
+---
+
+## 2. Tipografia e Raios de Borda
+
+### Fontes
+- **Interface Geral (`Inter`)**: configurada globalmente em `body` (`font-family: 'Inter', system-ui, -apple-system, sans-serif`).
+- **Dados Técnicos e Códigos (`.font-mono-report`)**: `JetBrains Mono` (`ui-monospace, SFMono-Regular, monospace`) aplicada a códigos de frotas, ilhas, números de registro, horários e campos de PIN (`tabular-nums`).
+
+### Sistema de Cantos (Geometria Técnica `4px`)
+O projeto padroniza **cantos precisos de `4px`** em todo o tema Tailwind v4 (`src/index.css`):
+
+```css
+@theme {
+  --radius: 4px;
+  --radius-xs: 4px;
+  --radius-sm: 4px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --radius-xl: 4px;
+  --radius-2xl: 4px;
+  --radius-3xl: 4px;
+  --radius-4xl: 4px;
+}
+```
+
+> **Regra:** Mantém a aparência geométrica, sóbria e corporativa em botões, cartões, inputs, modais e listas suspensas. Exceções intencionais:
+> - `rounded-full` — reservado exclusivamente a **avatares circulares** fora de listas suspensas (ex.: usuário no cabeçalho, preview de perfil).
+> - `rounded-none` — obrigatório em **avatares quadrados edge-to-edge** dentro de listas suspensas com foto.
+
+---
+
+## 3. Plano de Fundo Arquitetônico (`AppBackground`)
+
+Todas as telas compartilham um fundo fixo não-interativo (`fixed inset-0 z-0 pointer-events-none no-print`):
+- Gradiente base suave: `bg-gradient-to-br from-slate-50 via-emerald-50/45 to-slate-100`.
+- Brilhos radiais sutis (`blur-3xl`) em esmeralda (`bg-emerald-600/[0.08]`) e âmbar (`bg-amber-400/[0.09]`).
+- Malha técnica SVG (`48×48px`, `strokeOpacity="0.055"`), faixas diagonais arquitetônicas e arcos concêntricos discretos representando precisão operacional.
+- Oculto automaticamente em impressão (`no-print`).
+
+---
+
+## 4. Cabeçalho Superior e Barra de Contexto
+
+- **Topbar Institucional**: fundo `bg-emerald-950 text-white`, logo Vibra Energia à esquerda (`h-7 w-auto object-contain`), título **Livro de Ocorrência Digital** em negrito e menu do usuário à direita com avatar circular + botão `Opções`.
+- **Subbarra de Ações do Relatório**: cartão branco flutuante com navegação (`← Início`), contexto do turno (`Relatório de Turno | DD/MM/AAAA • TURNO`) e ações agrupadas (`Expandir`, `Pré-visualizar`, `Concluir` em `bg-emerald-900` com ícone âmbar, e botão de limpeza).
+
+---
+
+## 5. Seções Expansíveis (`CollapsibleSection`)
+
+Cada bloco numerado do relatório (1 a 7) segue o mesmo padrão estrutural:
+- **Contêiner**: `bg-white rounded-2xl border shadow-2xs transition-colors`.
+  - Fechada: `border-slate-200`, cabeçalho `bg-slate-50/80 hover:bg-slate-100/80`.
+  - Aberta: `border-emerald-200`, cabeçalho `bg-emerald-50/80 border-b border-emerald-100`, título `text-emerald-950`.
+  - Com erro de validação: `border-red-400`, cabeçalho `bg-red-50/80`, título `text-red-900`.
+- **Cabeçalho**: altura mínima `min-h-[48px]`, `px-5 py-1`, ícone temático à esquerda, título `font-bold truncate`, asterisco vermelho `*` quando obrigatório, resumo/contador discreto à direita quando recolhida e chevron animado (`rotate-180`).
+- **Corpo**: padding interno padronizado `p-5 space-y-4`.
+
+---
+
+## 6. Listas Suspensas Inteligentes (`SmartCombobox`) e Avatares (`PersonAvatar`)
+
+### 6.1 Listas com Foto / Iniciais (Moldura Quadrada Edge-to-Edge — Padrão Universal)
+Padrão **universal** obrigatório para todos os campos de seleção de pessoas (`Supervisão`, `Líder de Turno (LT)`, `Editor`, `Nome do colaborador`, `Emissor`, `Operador`, `Responsável` e `Login`):
+- **Contêiner do Dropdown (`role="listbox"`)**:
+  - Renderizado via `createPortal(..., document.body)` com `z-[9999]`, `bg-white border border-slate-200 rounded-lg shadow-xl overflow-x-hidden overflow-y-auto`.
+  - Quando contém itens com avatar: `py-0 divide-y divide-slate-100` — **zero padding vertical**, fazendo com que a primeira e a última foto encostem perfeitamente nos cantos do menu sem nenhum espaço vazio.
+- **Cada Linha da Lista (`role="option"`)**:
+  - Altura fixa `h-12` (`48px`), layout `w-full text-left flex p-0 pr-3 items-stretch gap-3 overflow-hidden`.
+  - Estado ativo/hover: `bg-emerald-50 text-emerald-950` (ativo) ou `hover:bg-slate-50`.
+- **Foto / Iniciais (`PersonAvatar` com `size="full"` e `shape="square"`)**:
+  - Dimensão exata `w-12 h-full` (`48×48px`), ocupando **100% da altura da linha** e encostada na borda esquerda, superior e inferior (`rounded-none`, sem margem ou espaço no canto).
+  - Foto real usa `object-cover shrink-0 border-r border-slate-200/80 bg-slate-100`.
+  - Fallback de iniciais usa a paleta determinística (`AVATAR_PALETTES`) com tipografia `text-sm font-bold tracking-tight`.
+- **Avatar Inline no Campo Selecionado**:
+  - Quando uma pessoa é selecionada no `SmartCombobox`, a miniatura à esquerda dentro do input também usa moldura quadrada edge-to-edge preenchendo toda a altura interna do campo (`left-px top-px bottom-px aspect-square rounded-l-[3px]`, input com `!pl-12`).
+- **Seta (`showChevron`) e Mensagem Vazia (`emptyHint`)**:
+  - Todos os campos de pessoa exibem `showChevron` clicável à direita e `emptyHint` padronizado, garantindo comportamento visual e interativo idêntico em todo o app.
+- **Texto à Direita**:
+  - Centralizado verticalmente (`flex flex-col justify-center py-1 min-w-0 flex-1`).
+  - Nome: `text-sm font-medium leading-tight truncate` (em `text-emerald-800 font-semibold` quando já selecionado).
+  - Subtítulo (cargo): `text-[11px] text-slate-500 truncate mt-0.5`.
+
+### 6.2 Listas Sem Foto (Frotas, Ilhas e Itens Simples)
+- Contêiner com `py-1`.
+- Linhas com `px-3 py-2 items-center gap-2.5`.
+- Rótulos de frotas e ilhas em `.font-mono-report font-semibold tracking-tight`.
+
+### 6.3 Regras de Abertura e Filtragem (`mode="person"`)
+- **Abertura somente ao digitar**: posicionar o cursor ou clicar dentro do campo de texto **não** abre a lista automaticamente; o menu aparece apenas quando o usuário digita letras (e fecha automaticamente ao apagar todo o texto). A seta lateral (`showChevron`) permanece disponível para abertura manual opcional.
+- A busca é normalizada sem acentos e insensível a maiúsculas/minúsculas (`NFD`).
+- **Para pessoas (`mode="person"`)**:
+  - Filtra **estritamente pelo nome** (nunca pelo cargo/subtítulo como "Supervisor" ou "Líder de Turno").
+  - Ao digitar a 1ª letra (ex.: `"S"`), exibe apenas nomes que **começam** com essa letra (`Spedini`), eliminando falso-positivos por cargo (`André — Supervisor`) ou letras no meio da palavra.
+  - A partir de 2 caracteres, também permite localizar pelo início de sobrenomes (ex.: `"Silva"` encontra `"Carlos Silva"`), mantendo prioridade máxima para correspondência exata (`100`) e início do primeiro nome (`90`).
+  - Em campos operacionais de equipe (`Nome do colaborador` e `Operador`), a lista prioriza **Colaboradores** primeiro e inclui também **LTs e Supervisores** cadastrados, evitando listas vazias ou bloqueios operacionais.
+
+### 6.4 Avatares Fora de Listas Suspensas (`PersonAvatar`)
+- Mantêm formato circular (`shape="circle"`, padrão) em chips e tabelas:
+  - `sm` (`28×28px`): chip de usuário na barra superior e linhas de gerenciamento.
+  - `md` (`36×36px`): linhas de auditoria e registros.
+  - `lg` (`56×56px`): edição de perfil no gerenciamento de equipe.
+
+---
+
+## 7. Modais Compactos e Autenticação (`PinLoginGate`)
+
+- **Proporção Compacta**: modais de login e primeiro acesso usam largura máxima enxuta (`max-w-[340px]`), evitando caixas excessivamente largas para poucos campos.
+- **Cabeçalho Centralizado**: fundo `bg-emerald-950 text-white px-5 py-5 border-b border-emerald-800`, com logo Vibra centralizada (`h-7`) e título `text-base font-bold text-center` logo abaixo, sem badges ou subtítulos redundantes.
+- **Campo de PIN Único**: entrada única de 4 dígitos (`w-full h-10 px-3 text-sm font-mono-report font-semibold tracking-[0.25em] tabular-nums`), com opção discreta `Mostrar / Ocultar` alinhada à direita do rótulo.
+- **Botões Full-Width**: botão principal `w-full py-2.5 px-4 bg-emerald-900 hover:bg-emerald-800 text-white text-sm font-semibold` e ação secundária `w-full py-2 px-4 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold`.
+
+---
+
+## 8. Campos de Formulário, Botões e Ações de Linha
+
+- **Inputs e Selects**: altura confortável (`h-10` ou `py-2.5 px-3`), fundo `bg-white`, borda `border-slate-300`, foco `focus:outline-none focus:ring-2 focus:ring-emerald-700 focus:border-emerald-700`, texto `text-sm`.
+- **Rótulos**: `text-xs font-semibold text-slate-700 mb-1` (ou `mb-1.5`).
+- **Ações Laterais em Linhas de Cadastro** (ex.: PTs, Ausências, Vazamentos): botões quadrados empilhados/alinhados à direita com ícones limpos (`Check` para confirmar/adicionar e `BrushCleaning` para limpar), desabilitados visualmente quando incompletos.
+- **Feedbacks e Erros**:
+  - Erro inline: `bg-red-50 border border-red-200 text-xs font-medium text-red-700 p-3`.
+  - Aviso / Informação: `bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 p-3` ou `bg-amber-50 border-amber-200 text-amber-950`.
+
+---
+
+## 9. Anexos, Mídia e Responsividade
+
+- **Seção 7. Anexos (`ReportAttachmentsManager`)**:
+  - Grade responsiva de miniaturas com legenda editável, remoção com confirmação e abertura em **Lightbox** em tela cheia para zoom/inspeção.
+  - **Botão "Tirar Foto" (Câmera Traseira `capture="environment"`)**: visível em celulares e tablets (retrato e paisagem) e automaticamente oculto em computadores desktop via `[@media(min-width:1024px)_and_(pointer:fine)]:hidden`.
+  - **Botão "Selecionar Imagens"**: disponível em todos os dispositivos.
+
+---
+
+## 10. Impressão e PDF (Folha A4)
+
+- Regra `@media print` em `src/index.css` define `@page { size: A4; margin: 0; }`, fundo branco puro e `-webkit-print-color-adjust: exact`.
+- Elementos de navegação e controles recebem `.no-print`; apenas a folha oficial timbrada (`.print-letterhead-page`) é renderizada na impressão.
+- No PDF gerado (`generateReportPdf.ts`), imagens anexadas são embutidas em grade de **2 colunas** com legendas e preservação de proporção.
+
+---
+
+## 11. Checklist Rápido para Novos Componentes
+
+1. Usar a paleta oficial (`emerald-950/900/700`, `amber-400`, `slate-*`, `red-*`) sem cores fora do padrão.
+2. Manter a geometria técnica de `4px` (`--radius`) herdada do tema global.
+3. Em qualquer lista suspensa de pessoas, reutilizar `<SmartCombobox mode="person" />` com `showAvatar: true` — nunca recriar dropdown manual.
+4. Manter modais de poucos campos compactos (`max-w-[340px]` a `max-w-md`) com campos e botões `w-full`.
+5. Garantir contraste legível, estados `focus:ring-emerald-700`, `disabled:opacity-50` e `cursor-pointer` em elementos clicáveis.

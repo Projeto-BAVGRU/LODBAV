@@ -35,6 +35,7 @@ import {
   LogOut,
   ArrowLeft,
   Home,
+  Menu,
   Paperclip,
 } from 'lucide-react';
 import {
@@ -368,7 +369,7 @@ export function App() {
           id: c.id,
           value: c.nome,
           label: c.nome,
-          subtitle: c.funcao || undefined,
+          subtitle: c.funcao || 'Colaborador',
           avatarUrl: c.avatarUrl,
           showAvatar: true,
         })),
@@ -387,6 +388,19 @@ export function App() {
     }
     return combined;
   }, [supervisorOptions, ltOptions, collaboratorOptions]);
+
+  const peopleWithCollaboratorsFirst = useMemo<SmartComboboxOption[]>(() => {
+    const seen = new Set<string>();
+    const combined: SmartComboboxOption[] = [];
+    for (const opt of [...collaboratorOptions, ...ltOptions, ...supervisorOptions]) {
+      const key = opt.label.trim().toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        combined.push(opt);
+      }
+    }
+    return combined;
+  }, [collaboratorOptions, ltOptions, supervisorOptions]);
 
   const fleetOptions = useMemo<SmartComboboxOption[]>(
     () =>
@@ -1284,8 +1298,9 @@ export function App() {
                   type="button"
                   aria-haspopup="menu"
                   aria-expanded={optionsMenuOpen}
+                  aria-label="Opções e gerenciamento"
                   onClick={() => setOptionsMenuOpen((prev) => !prev)}
-                  className={`inline-flex items-center gap-2 pl-2 pr-2.5 py-1.5 text-xs sm:text-sm font-medium border rounded-lg transition cursor-pointer ${
+                  className={`inline-flex items-stretch h-9 p-0 overflow-hidden border rounded-lg transition cursor-pointer ${
                     optionsMenuOpen || viewMode === 'manage' || viewMode === 'records'
                       ? 'bg-emerald-800 border-emerald-500 text-white'
                       : 'bg-emerald-900 hover:bg-emerald-800 text-emerald-100 border-emerald-700'
@@ -1295,15 +1310,18 @@ export function App() {
                   <PersonAvatar
                     name={authUser.nome}
                     avatarUrl={authUser.avatarUrl}
-                    size="xs"
-                    className="border-emerald-600"
+                    size="md"
+                    shape="square"
+                    className="h-full w-9 border-r border-emerald-700/80"
                   />
-                  <span className="hidden md:inline">Opções</span>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-emerald-200 transition-transform ${
-                      optionsMenuOpen ? 'rotate-180' : ''
-                    }`}
-                  />
+                  <span className="inline-flex items-center gap-1.5 px-2.5">
+                    <Menu className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-emerald-200 transition-transform ${
+                        optionsMenuOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </span>
                 </button>
 
                 {optionsMenuOpen && (
@@ -1955,7 +1973,7 @@ export function App() {
             >
               <AbsenceListManager
                 items={form.ausencias ?? []}
-                collaboratorOptions={collaboratorOptions}
+                collaboratorOptions={peopleWithCollaboratorsFirst}
                 onChange={(updated) =>
                   setForm((prev) => ({
                     ...prev,
@@ -2023,7 +2041,7 @@ export function App() {
                 items={form.vazamentosLista}
                 fleetOptions={fleetOptions}
                 islandOptions={islandOptions}
-                collaboratorOptions={collaboratorOptions}
+                collaboratorOptions={peopleWithCollaboratorsFirst}
                 onChange={(updated) =>
                   setForm((prev) => ({
                     ...prev,

@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import type { AuthStatusResponse, AuthUser } from '../types/report';
 import { SmartCombobox, type SmartComboboxOption } from './SmartCombobox';
-import { PersonAvatar } from './PersonAvatar';
 
 interface PinLoginGateProps {
   status: AuthStatusResponse | null;
@@ -382,26 +381,6 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
                   emptyHint="Nenhum usuário ativo encontrado."
                   inputClassName="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
                 />
-
-                {matchedMember && (
-                  <div className="mt-2.5 flex items-center gap-2.5 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200">
-                    <PersonAvatar
-                      name={matchedMember.nome}
-                      avatarUrl={matchedMember.avatarUrl}
-                      size="sm"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-slate-900 truncate">
-                        {matchedMember.nome}
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        {matchedMember.role === 'supervisor'
-                          ? 'Perfil Supervisor'
-                          : 'Perfil Líder de Turno (LT)'}
-                      </div>
-                    </div>
-                  </div>
-                )}
               </div>
 
               <div>

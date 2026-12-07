@@ -468,6 +468,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
                                     </label>
                                     <SmartCombobox
                                       mode="person"
+                                      showChevron
                                       value={editDescricao}
                                       maxLength={descriptionMaxLength}
                                       onChange={(next) =>
@@ -479,6 +480,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
                                       }
                                       options={responsibleOptions}
                                       placeholder={descriptionPlaceholder || descriptionLabel}
+                                      emptyHint="Nenhuma pessoa cadastrada em Gerenciar."
                                       inputClassName="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                                     />
                                   </div>
@@ -764,6 +766,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
                 </label>
                 <SmartCombobox
                   mode="person"
+                  showChevron
                   value={descricao}
                   maxLength={descriptionMaxLength}
                   onChange={(next) =>
@@ -775,6 +778,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
                   }
                   options={responsibleOptions}
                   placeholder={descriptionPlaceholder || 'Digite ou selecione'}
+                  emptyHint="Nenhuma pessoa cadastrada em Gerenciar."
                   inputClassName="block w-full h-[38px] px-2.5 py-2 text-sm leading-5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>

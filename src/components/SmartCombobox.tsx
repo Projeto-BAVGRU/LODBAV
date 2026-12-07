@@ -118,6 +118,18 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
         } else if (normVal.includes(query) || normSub.includes(query)) {
           score = 75;
         }
+      } else if (mode === 'person') {
+        const words = normLabel.split(/\s+/).filter(Boolean);
+        if (normLabel === query) {
+          score = 100;
+        } else if (normLabel.startsWith(query)) {
+          score = 90;
+        } else if (
+          query.length >= 2 &&
+          words.slice(1).some((word) => word.startsWith(query))
+        ) {
+          score = 82;
+        }
       } else {
         if (normLabel === query) {
           score = 100;
@@ -289,11 +301,13 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
   return (
     <div ref={wrapperRef} className={`relative ${containerClassName}`}>
       {showInlineAvatar && matchedOption && (
-        <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 z-10 flex items-center">
+        <span className="pointer-events-none absolute left-px top-px bottom-px aspect-square z-10 overflow-hidden rounded-l-[3px] flex">
           <PersonAvatar
             name={matchedOption.label}
             avatarUrl={matchedOption.avatarUrl}
-            size="xs"
+            size="sm"
+            shape="square"
+            className="w-full h-full"
           />
         </span>
       )}
@@ -315,20 +329,15 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
         maxLength={maxLength}
         placeholder={placeholder}
         value={value}
-        onFocus={() => {
-          if (!disabled) setIsOpen(true);
-        }}
-        onClick={() => {
-          if (!disabled) setIsOpen(true);
-        }}
         onChange={(e) => {
           const raw = e.target.value;
           const next = transformInput ? transformInput(raw) : raw;
-          onChange(maxLength ? next.slice(0, maxLength) : next);
-          if (!isOpen) setIsOpen(true);
+          const finalVal = maxLength ? next.slice(0, maxLength) : next;
+          onChange(finalVal);
+          setIsOpen(finalVal.trim().length > 0);
         }}
         onKeyDown={handleKeyDown}
-        className={`${inputClassName} ${showInlineAvatar ? '!pl-9' : ''} ${
+        className={`${inputClassName} ${showInlineAvatar ? '!pl-12' : ''} ${
           showChevron ? '!pr-8' : ''
         }`}
       />

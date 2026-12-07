@@ -264,11 +264,13 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
                               </label>
                               <SmartCombobox
                                 mode="person"
+                                showChevron
                                 maxLength={40}
                                 value={editOperador}
                                 onChange={setEditOperador}
                                 options={collaboratorOptions}
                                 placeholder="Operador"
+                                emptyHint="Nenhuma pessoa cadastrada em Gerenciar."
                                 inputClassName="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                               />
                             </div>
@@ -499,11 +501,13 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
             </label>
             <SmartCombobox
               mode="person"
+              showChevron
               maxLength={40}
               value={operador}
               onChange={setOperador}
               options={collaboratorOptions}
               placeholder="Operador"
+              emptyHint="Nenhuma pessoa cadastrada em Gerenciar."
               inputClassName="w-full sm:w-[18ch] lg:w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
