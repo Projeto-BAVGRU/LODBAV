@@ -51,10 +51,11 @@ O projeto padroniza **cantos precisos de `4px`** em todo o tema Tailwind v4 (`sr
 
 ## 3. Plano de Fundo Arquitetônico (`AppBackground`)
 
-Todas as telas compartilham um fundo fixo não-interativo (`fixed inset-0 z-0 pointer-events-none no-print`):
-- Gradiente base suave: `bg-gradient-to-br from-slate-50 via-emerald-50/45 to-slate-100`.
-- Brilhos radiais sutis (`blur-3xl`) em esmeralda (`bg-emerald-600/[0.08]`) e âmbar (`bg-amber-400/[0.09]`).
-- Malha técnica SVG (`48×48px`, `strokeOpacity="0.055"`), faixas diagonais arquitetônicas e arcos concêntricos discretos representando precisão operacional.
+Todas as telas compartilham um fundo fixo escuro não-interativo (`fixed inset-0 z-0 pointer-events-none no-print bg-[#031914]`):
+- **Arte de fundo noturna (GRU / BR Aviation)**: fotografia/ilustração noturna do pátio de Guarulhos sob céu esmeralda escuro, com Terminal 3 iluminado, Serra da Cantareira e caminhão abastecedor verde e amarelo-ouro BR (`/src/assets/images/guarulhos_br_night_1796677279714.jpg`, `object-cover opacity-80`) com fallback automático para fundo escuro esmeralda.
+- **Véu escuro de legibilidade**: gradiente escuro calibrado (`from-slate-950/65 via-emerald-950/45 to-slate-950/75`) e vinheta radial garantindo destaque dos cartões brancos e leitura nítida de textos claros na tela inicial (`text-white` / `text-amber-300`).
+- **Brilhos e malha**: brilhos direcionais sutis em esmeralda/âmbar (`blur-3xl`) e malha técnica SVG (`48×48px`, `strokeOpacity="0.04"`).
+- **Cabeçalho de Autenticação**: textura metálica esmeralda com filete âmbar (`/src/assets/images/emerald_header_art_1796676983693.jpg`) sob véu escuro no topo do cartão de login.
 - Oculto automaticamente em impressão (`no-print`).
 
 ---

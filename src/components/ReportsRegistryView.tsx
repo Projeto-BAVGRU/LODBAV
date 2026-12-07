@@ -367,7 +367,7 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
   const canNextPage = offset + PAGE_SIZE < total;
 
   return (
-    <div className="flex-1 w-full flex flex-col">
+    <div className="flex-1 w-full flex flex-col bg-white">
       {/* Navegação de abas em linha contínua (mesmo padrão do Gerenciar) */}
       <div className="w-full bg-white/92 backdrop-blur-[2px] border-b border-slate-200">
         <div className="w-full px-4 sm:px-6 flex items-center gap-1 overflow-x-auto">

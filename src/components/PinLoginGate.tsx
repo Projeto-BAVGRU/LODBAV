@@ -198,15 +198,29 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
   return (
     <div className="relative z-10 min-h-screen flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-[340px] bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden">
-        <div className="bg-emerald-950 text-white px-5 py-5 border-b border-emerald-800">
-          <div className="flex items-center justify-center">
+        <div className="relative overflow-hidden bg-emerald-950 text-white px-5 py-5 border-b border-emerald-800">
+          <img
+            src="/src/assets/images/emerald_header_art_1796676983693.jpg"
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+            }}
+            className="absolute inset-0 w-full h-full object-cover object-center opacity-55 pointer-events-none select-none"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-b from-emerald-950/60 via-emerald-950/45 to-emerald-950/85 pointer-events-none"
+          />
+          <div className="relative z-10 flex items-center justify-center">
             <img
               src="/assets/aistudio/vlogo11-removebg-preview_8b4ec160.png"
               alt="Vibra Energia"
               className="h-7 w-auto object-contain block"
             />
           </div>
-          <h1 className="mt-3 text-center text-base font-bold tracking-tight leading-snug">
+          <h1 className="relative z-10 mt-3 text-center text-base font-bold tracking-tight leading-snug">
             Livro de Ocorrência Digital
           </h1>
         </div>

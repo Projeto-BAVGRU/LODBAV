@@ -1,19 +1,35 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 export const AppBackground: React.FC = () => {
+  const [imgFailed, setImgFailed] = useState(false);
+
   return (
     <div
       aria-hidden="true"
-      className="fixed inset-0 z-0 pointer-events-none overflow-hidden select-none no-print bg-gradient-to-br from-slate-50 via-emerald-50/45 to-slate-100"
+      className="fixed inset-0 z-0 pointer-events-none overflow-hidden select-none no-print bg-[#031914]"
     >
-      {/* Brilhos suaves direcionais (paleta Vibra: verde esmeralda + âmbar discreto) */}
-      <div className="absolute -top-36 -left-32 w-[520px] h-[520px] rounded-full bg-emerald-600/[0.08] blur-3xl" />
-      <div className="absolute -bottom-44 -right-32 w-[560px] h-[560px] rounded-full bg-amber-400/[0.09] blur-3xl" />
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[780px] h-[420px] rounded-full bg-emerald-900/[0.04] blur-3xl" />
+      {/* Arte de fundo noturna — Pátio de Guarulhos (GRU) com operação BR / Vibra */}
+      {!imgFailed && (
+        <img
+          src="/src/assets/images/guarulhos_br_night_1796677279714.jpg"
+          alt=""
+          referrerPolicy="no-referrer"
+          onError={() => setImgFailed(true)}
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-80 scale-[1.01]"
+        />
+      )}
 
-      {/* Malha técnica + arcos geométricos de operação aeronáutica */}
+      {/* Véu escuro equilibrado para profundidade noturna e alto contraste nos cartões */}
+      <div className="absolute inset-0 bg-gradient-to-b from-slate-950/65 via-emerald-950/45 to-slate-950/75" />
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(2,44,34,0.18)_0%,rgba(2,12,9,0.68)_100%)]" />
+
+      {/* Brilhos direcionais sutis na paleta Vibra / BR (esmeralda + âmbar) */}
+      <div className="absolute -top-36 -left-32 w-[520px] h-[520px] rounded-full bg-emerald-500/[0.08] blur-3xl" />
+      <div className="absolute -bottom-44 -right-32 w-[560px] h-[560px] rounded-full bg-amber-400/[0.08] blur-3xl" />
+
+      {/* Malha técnica discreta */}
       <svg
-        className="absolute inset-0 w-full h-full text-emerald-900"
+        className="absolute inset-0 w-full h-full text-emerald-200"
         xmlns="http://www.w3.org/2000/svg"
         preserveAspectRatio="xMidYMid slice"
         viewBox="0 0 1440 900"
@@ -29,78 +45,12 @@ export const AppBackground: React.FC = () => {
               d="M 48 0 L 0 0 0 48"
               fill="none"
               stroke="currentColor"
-              strokeOpacity="0.055"
+              strokeOpacity="0.04"
               strokeWidth="1"
             />
           </pattern>
-          <linearGradient id="app-diag-band" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#065f46" stopOpacity="0.07" />
-            <stop offset="50%" stopColor="#059669" stopOpacity="0.02" />
-            <stop offset="100%" stopColor="#022c22" stopOpacity="0.06" />
-          </linearGradient>
         </defs>
-
         <rect width="1440" height="900" fill="url(#app-tech-grid)" />
-
-        {/* Faixas diagonais arquitetônicas */}
-        <polygon
-          points="0,0 520,0 240,900 0,900"
-          fill="url(#app-diag-band)"
-        />
-        <polygon
-          points="1160,0 1440,0 1440,900 940,900"
-          fill="url(#app-diag-band)"
-        />
-
-        {/* Arcos concêntricos de precisão */}
-        <circle
-          cx="720"
-          cy="450"
-          r="260"
-          fill="none"
-          stroke="currentColor"
-          strokeOpacity="0.06"
-          strokeWidth="1"
-        />
-        <circle
-          cx="720"
-          cy="450"
-          r="390"
-          fill="none"
-          stroke="currentColor"
-          strokeOpacity="0.045"
-          strokeWidth="1"
-          strokeDasharray="6 10"
-        />
-        <circle
-          cx="720"
-          cy="450"
-          r="540"
-          fill="none"
-          stroke="currentColor"
-          strokeOpacity="0.035"
-          strokeWidth="1"
-        />
-
-        {/* Linhas de eixo discretas */}
-        <line
-          x1="0"
-          y1="450"
-          x2="1440"
-          y2="450"
-          stroke="currentColor"
-          strokeOpacity="0.04"
-          strokeWidth="1"
-        />
-        <line
-          x1="720"
-          y1="0"
-          x2="720"
-          y2="900"
-          stroke="currentColor"
-          strokeOpacity="0.04"
-          strokeWidth="1"
-        />
       </svg>
     </div>
   );
