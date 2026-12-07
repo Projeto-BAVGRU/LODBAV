@@ -63,7 +63,7 @@ const FourDigitPinInput: React.FC<FourDigitPinInputProps> = ({
         placeholder="Digite 4 dígitos"
         onChange={(e) => handleChange(e.target.value)}
         aria-label="PIN de 4 dígitos"
-        className="w-full h-10 px-3 text-sm font-mono-report font-semibold tracking-[0.25em] tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 focus:border-emerald-700 disabled:bg-slate-100 transition placeholder:tracking-normal placeholder:font-sans placeholder:font-normal placeholder:text-sm placeholder:text-slate-400"
+        className="w-full h-10 px-3 text-sm font-mono-report font-semibold tracking-[0.25em] tabular-nums bg-white/90 text-slate-900 border border-white/60 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 focus:bg-white disabled:bg-white/50 transition placeholder:tracking-normal placeholder:font-sans placeholder:font-normal placeholder:text-sm placeholder:text-slate-500"
       />
     </div>
   );
@@ -197,39 +197,42 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
 
   return (
     <div className="relative z-10 min-h-screen flex flex-col items-center justify-center p-4">
-      <div className="w-full max-w-[340px] bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden">
-        <div className="relative overflow-hidden bg-emerald-950 text-white px-5 py-5 border-b border-emerald-800">
+      <div className="relative w-full max-w-[340px] bg-emerald-950/30 backdrop-blur-md backdrop-saturate-150 border border-white/35 ring-1 ring-inset ring-white/25 rounded-2xl shadow-[0_24px_60px_-12px_rgba(0,0,0,0.75)] overflow-hidden">
+        {/* Reflexo diagonal de vidro jateado */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-br from-white/25 via-white/[0.06] to-emerald-950/20"
+        />
+        <div className="relative z-10 overflow-hidden bg-white text-emerald-950 px-5 py-5 border-b border-emerald-900/10">
           <img
-            src="/src/assets/images/emerald_header_art_1796676983693.jpg"
+            src="/src/assets/images/minimal_white_emerald_art_1796680040542.jpg"
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
             onError={(e) => {
               e.currentTarget.style.display = 'none';
             }}
-            className="absolute inset-0 w-full h-full object-cover object-center opacity-55 pointer-events-none select-none"
-          />
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-b from-emerald-950/60 via-emerald-950/45 to-emerald-950/85 pointer-events-none"
+            className="absolute inset-0 w-full h-full object-cover object-center opacity-95 pointer-events-none select-none"
           />
           <div className="relative z-10 flex items-center justify-center">
             <img
               src="/assets/aistudio/vlogo11-removebg-preview_8b4ec160.png"
               alt="Vibra Energia"
-              className="h-7 w-auto object-contain block"
+              className="h-7 w-auto object-contain block [filter:brightness(0)_saturate(100%)_invert(14%)_sepia(60%)_saturate(1400%)_hue-rotate(128deg)_brightness(92%)_contrast(98%)]"
             />
           </div>
-          <h1 className="relative z-10 mt-3 text-center text-base font-bold tracking-tight leading-snug">
+          <h1 className="relative z-10 mt-3 text-center text-base font-bold tracking-tight leading-snug text-emerald-950">
             Livro de Ocorrência Digital
           </h1>
         </div>
 
-        <div className="p-5">
+        <div className="relative z-10 p-5">
           {loadingStatus ? (
-            <div className="py-10 flex flex-col items-center justify-center gap-3 text-slate-600">
-              <Loader2 className="w-7 h-7 animate-spin text-emerald-800" />
-              <span className="text-sm font-medium">Conectando ao servidor...</span>
+            <div className="py-10 flex flex-col items-center justify-center gap-3 text-white">
+              <Loader2 className="w-7 h-7 animate-spin text-amber-300" />
+              <span className="text-sm font-medium drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+                Conectando ao servidor...
+              </span>
             </div>
           ) : !status || !status.configured || !status.schemaReady ? (
             <div className="space-y-4">
@@ -265,7 +268,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
                   Verificar conexão novamente
                 </button>
               </div>
-              <p className="text-[11px] text-slate-500 text-center leading-relaxed">
+              <p className="text-[11px] text-emerald-100/90 text-center leading-relaxed drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
                 No modo convidado você pode navegar, testar o relatório, o preenchimento inteligente e a planilha de gerenciamento localmente antes de rodar o SQL.
               </p>
             </div>
@@ -283,7 +286,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
               <div>
                 <label
                   htmlFor="bootstrap-name"
-                  className="block text-xs font-semibold text-slate-700 mb-1"
+                  className="block text-xs font-semibold text-white mb-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
                 >
                   Nome do Supervisor
                 </label>
@@ -295,19 +298,19 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
                   value={selectedName}
                   onChange={(e) => setSelectedName(e.target.value)}
                   placeholder="Ex.: Carlos Silva"
-                  className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  className="w-full h-10 px-3 text-sm bg-white/90 text-slate-900 border border-white/60 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:bg-white placeholder:text-slate-500"
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-semibold text-slate-700">
+                  <label className="text-xs font-semibold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
                     Definir PIN de 4 dígitos
                   </label>
                   <button
                     type="button"
                     onClick={() => setShowPin((prev) => !prev)}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-emerald-800 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-emerald-100 hover:text-amber-300 cursor-pointer drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
                   >
                     {showPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                     {showPin ? 'Ocultar' : 'Mostrar'}
@@ -323,7 +326,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                <label className="block text-xs font-semibold text-white mb-1.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
                   Confirmar PIN de 4 dígitos
                 </label>
                 <FourDigitPinInput
@@ -369,7 +372,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
               <div>
                 <label
                   htmlFor="login-member-name"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                  className="block text-xs font-semibold text-white mb-1.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
                 >
                   Supervisor ou Líder de Turno (LT)
                 </label>
@@ -393,19 +396,19 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
                   options={memberOptions}
                   placeholder="Clique para selecionar ou digite seu nome"
                   emptyHint="Nenhum usuário ativo encontrado."
-                  inputClassName="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  inputClassName="w-full px-3 py-2.5 text-sm bg-white/90 text-slate-900 border border-white/60 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:bg-white placeholder:text-slate-500"
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-semibold text-slate-700">
+                  <label className="text-xs font-semibold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
                     PIN de acesso (4 dígitos)
                   </label>
                   <button
                     type="button"
                     onClick={() => setShowPin((prev) => !prev)}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-emerald-800 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-emerald-100 hover:text-amber-300 cursor-pointer drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
                   >
                     {showPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                     {showPin ? 'Ocultar' : 'Mostrar'}

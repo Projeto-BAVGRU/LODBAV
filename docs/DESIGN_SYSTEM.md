@@ -51,18 +51,22 @@ O projeto padroniza **cantos precisos de `4px`** em todo o tema Tailwind v4 (`sr
 
 ## 3. Plano de Fundo Arquitetônico (`AppBackground`)
 
-Todas as telas compartilham um fundo fixo escuro não-interativo (`fixed inset-0 z-0 pointer-events-none no-print bg-[#031914]`):
-- **Arte de fundo noturna (GRU / BR Aviation)**: fotografia/ilustração noturna do pátio de Guarulhos sob céu esmeralda escuro, com Terminal 3 iluminado, Serra da Cantareira e caminhão abastecedor verde e amarelo-ouro BR (`/src/assets/images/guarulhos_br_night_1796677279714.jpg`, `object-cover opacity-80`) com fallback automático para fundo escuro esmeralda.
-- **Véu escuro de legibilidade**: gradiente escuro calibrado (`from-slate-950/65 via-emerald-950/45 to-slate-950/75`) e vinheta radial garantindo destaque dos cartões brancos e leitura nítida de textos claros na tela inicial (`text-white` / `text-amber-300`).
-- **Brilhos e malha**: brilhos direcionais sutis em esmeralda/âmbar (`blur-3xl`) e malha técnica SVG (`48×48px`, `strokeOpacity="0.04"`).
-- **Cabeçalho de Autenticação**: textura metálica esmeralda com filete âmbar (`/src/assets/images/emerald_header_art_1796676983693.jpg`) sob véu escuro no topo do cartão de login.
+O componente de fundo (`fixed inset-0 z-0 pointer-events-none no-print`) opera com **dois modos distintos** conforme a tela ativa:
+
+- **Modo Vídeo / Noturno (`variant="video"`) — exclusivo para Login e Boas-vindas (`"Olá, {usuário}!"`)**:
+  - **Vídeo de fundo em loop**: reprodução silenciosa, em tela cheia (`cover 16:9`, sem controles, `scale-[1.08]`) por trás da interface.
+  - **Base e fallback noturno (GRU / BR Aviation)**: ilustração noturna do pátio de Guarulhos sob céu esmeralda escuro (`/src/assets/images/guarulhos_br_night_1796677279714.jpg`, `object-cover opacity-80`) carregada instantaneamente atrás do vídeo para evitar piscar na abertura e servir como fallback caso o vídeo falhe.
+  - **Véu escuro de legibilidade**: gradiente escuro calibrado (`from-slate-950/65 via-emerald-950/45 to-slate-950/75`) e vinheta radial garantindo destaque dos cartões e leitura nítida de textos claros na tela inicial (`text-white` / `text-amber-300`).
+- **Modo Claro Arquitetônico (`variant="light"`) — todas as demais seções e telas (`Novo Registro`, `Registros` e `Gerenciar`)**:
+  - **Base clara**: cinza-azulado suave (`bg-[#f1f5f9]`) com gradiente luminoso discreto (`from-slate-50 via-[#f1f5f9] to-emerald-50/45`), brilhos direcionais sutis em esmeralda/âmbar (`blur-3xl`) e malha técnica SVG (`48×48px`, `strokeOpacity="0.045"`), garantindo foco e descanso visual durante preenchimento e conferência operacional.
+- **Cabeçalho de Autenticação**: fundo branco puro com arte minimalista plana 2D em branco e detalhes lineares em verde esmeralda (`/src/assets/images/minimal_white_emerald_art_1796680040542.jpg`) no topo do cartão de login, com logotipo e título em verde esmeralda escuro (`text-emerald-950`).
 - Oculto automaticamente em impressão (`no-print`).
 
 ---
 
 ## 4. Cabeçalho Superior e Barra de Contexto
 
-- **Topbar Institucional**: fundo `bg-emerald-950 text-white`, logo Vibra Energia à esquerda (`h-7 w-auto object-contain`), título **Livro de Ocorrência Digital** em negrito e botão de menu do usuário à direita em altura `h-9` com avatar quadrado edge-to-edge (`h-full w-9`) à esquerda e apenas ícone de menu (`Menu`) + seta (`ChevronDown`), sem texto. O cabeçalho interno do menu suspenso segue o mesmo padrão (`h-14` com avatar quadrado `h-full w-14`).
+- **Topbar Institucional**: fundo `bg-emerald-950 text-white` nas telas operacionais e verde esmeralda translúcido com desfoque (`bg-emerald-950/45 backdrop-blur-md border-white/15`) na tela de boas-vindas para integrar ao vídeo ao fundo; logo Vibra Energia à esquerda (`h-7 w-auto object-contain`), título **Livro de Ocorrência Digital** em negrito e botão de menu do usuário à direita em altura `h-9` com avatar quadrado edge-to-edge (`h-full w-9`) à esquerda e apenas ícone de menu (`Menu`) + seta (`ChevronDown`), sem texto. O cabeçalho interno do menu suspenso segue o mesmo padrão (`h-14` com avatar quadrado `h-full w-14`).
 - **Subbarra de Ações do Relatório**: cartão branco flutuante com navegação (`← Início`), contexto do turno (`Relatório de Turno | DD/MM/AAAA • TURNO`) e ações agrupadas (`Expandir`, `Pré-visualizar`, `Concluir` em `bg-emerald-900` com ícone âmbar, e botão de limpeza).
 
 ---
@@ -128,8 +132,8 @@ Padrão **universal** obrigatório para todos os campos de seleção de pessoas 
 
 ## 7. Modais Compactos e Autenticação (`PinLoginGate`)
 
-- **Proporção Compacta**: modais de login e primeiro acesso usam largura máxima enxuta (`max-w-[340px]`), evitando caixas excessivamente largas para poucos campos.
-- **Cabeçalho Centralizado**: fundo `bg-emerald-950 text-white px-5 py-5 border-b border-emerald-800`, com logo Vibra centralizada (`h-7`) e título `text-base font-bold text-center` logo abaixo, sem badges ou subtítulos redundantes.
+- **Proporção Compacta e Vidro Jateado**: modais de login e primeiro acesso usam largura máxima enxuta (`max-w-[340px]`) com vidro jateado translúcido (`bg-emerald-950/30 backdrop-blur-md backdrop-saturate-150 border-white/35 ring-1 ring-inset ring-white/25`) e reflexo diagonal (`from-white/25 via-white/[0.06]`) deixando passar luzes e movimento do vídeo ao fundo, com rótulos brancos e inputs em `bg-white/90`.
+- **Cabeçalho Centralizado**: fundo branco puro (`bg-white text-emerald-950 px-5 py-5 border-b border-emerald-900/10`) com arte minimalista plana 2D e linhas geométricas finas em verde esmeralda nas laterais, logo Vibra centralizada em esmeralda escuro (`h-7`) e título `text-base font-bold text-center text-emerald-950` logo abaixo, sem badges ou subtítulos redundantes.
 - **Campo de PIN Único**: entrada única de 4 dígitos (`w-full h-10 px-3 text-sm font-mono-report font-semibold tracking-[0.25em] tabular-nums`), com opção discreta `Mostrar / Ocultar` alinhada à direita do rótulo.
 - **Botões Full-Width**: botão principal `w-full py-2.5 px-4 bg-emerald-900 hover:bg-emerald-800 text-white text-sm font-semibold` e ação secundária `w-full py-2 px-4 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold`.
 

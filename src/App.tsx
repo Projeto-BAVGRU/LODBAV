@@ -1242,7 +1242,7 @@ export function App() {
   if (!authToken || !authUser) {
     return (
       <>
-        <AppBackground />
+        <AppBackground variant="video" />
         <PinLoginGate
           status={authStatus}
           loadingStatus={loadingAuthStatus}
@@ -1256,10 +1256,16 @@ export function App() {
 
   return (
     <>
-      <AppBackground />
+      <AppBackground variant={viewMode === 'home' ? 'video' : 'light'} />
       <div className="relative z-10 min-h-screen flex flex-col no-print">
         <div className="sticky top-0 z-30 shadow-sm">
-          <header className="bg-emerald-950 text-white border-b border-emerald-800">
+          <header
+            className={`text-white border-b transition-colors ${
+              viewMode === 'home'
+                ? 'bg-emerald-950/45 backdrop-blur-md backdrop-saturate-150 border-white/15'
+                : 'bg-emerald-950 border-emerald-800'
+            }`}
+          >
             <div
               className={`${
                 viewMode === 'manage' || viewMode === 'records'
