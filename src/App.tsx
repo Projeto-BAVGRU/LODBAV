@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   MessageCircle,
   Check,
@@ -19,6 +19,7 @@ import {
   Download,
   Share2,
   Mail,
+  ChevronDown,
   ChevronUp,
   ChevronsUpDown,
   Eye,
@@ -29,8 +30,20 @@ import {
   ZoomOut,
   Maximize2,
   Minimize2,
+  SlidersHorizontal,
+  KeyRound,
+  LogOut,
+  ArrowLeft,
 } from 'lucide-react';
-import { ShiftReportDBRow, ShiftReportForm } from './types/report';
+import {
+  AuthStatusResponse,
+  AuthUser,
+  CatalogBundle,
+  ReportSnapshotPayload,
+  ShiftReportDBRow,
+  ShiftReportForm,
+  ShiftReportRevisionRow,
+} from './types/report';
 import {
   SHIFT_OPTIONS,
   detectCurrentShift,
@@ -39,14 +52,25 @@ import {
   parseShiftPeriod,
   composeShiftPeriod,
 } from './utils/formatReport';
+import {
+  computeReportFieldChanges,
+  dbRowToShiftReportForm,
+  extractSnapshotFromDBRow,
+} from './utils/reportMapper';
 import { FleetListManager } from './components/FleetListManager';
 import { CollapsibleSection } from './components/CollapsibleSection';
 import { AbsenceListManager } from './components/AbsenceListManager';
 import { WorkPermitListManager } from './components/WorkPermitListManager';
 import { JetLeakListManager } from './components/JetLeakListManager';
-import { HistoryModal } from './components/HistoryModal';
+import { ReportsRegistryView } from './components/ReportsRegistryView';
+import { ActionReasonModal } from './components/ActionReasonModal';
 import { PrintSheet } from './components/PrintSheet';
 import { ReportSheetBody } from './components/ReportSheetBody';
+import { PinLoginGate } from './components/PinLoginGate';
+import { CatalogManagerView } from './components/CatalogManagerView';
+import { ChangePinModal } from './components/ChangePinModal';
+import { PersonAvatar } from './components/PersonAvatar';
+import { SmartCombobox, type SmartComboboxOption } from './components/SmartCombobox';
 import {
   downloadReportPdf,
   printReportPdf,
@@ -55,7 +79,17 @@ import {
   warmReportPdfAssets,
 } from './utils/generateReportPdf';
 
-const INITIAL_FORM = (): ShiftReportForm => {
+const GUEST_TOKEN = '__guest__';
+
+const EMPTY_CATALOG: CatalogBundle = {
+  supervisors: [],
+  lts: [],
+  collaborators: [],
+  fleets: [],
+  islands: [],
+};
+
+const INITIAL_FORM = (defaultEditor = ''): ShiftReportForm => {
   const defaultPeriodo = detectCurrentShift();
   const parsed = parseShiftPeriod(defaultPeriodo);
   return {
@@ -64,7 +98,7 @@ const INITIAL_FORM = (): ShiftReportForm => {
     horarioTurno: parsed.horarioTurno,
     supervisao: '',
     editorLt: '',
-    editor: '',
+    editor: defaultEditor,
     dataTurno: getTodayISO(),
     ausencia: 'nao',
     ausencias: [],
@@ -85,6 +119,33 @@ interface FeedbackBanner {
 }
 
 export function App() {
+  const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
+  const [loadingAuthStatus, setLoadingAuthStatus] = useState(true);
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [catalog, setCatalog] = useState<CatalogBundle>(EMPTY_CATALOG);
+  const [viewMode, setViewMode] = useState<'report' | 'records' | 'manage'>('report');
+  const [manageStats, setManageStats] = useState({
+    activeCount: 0,
+    totalCount: 0,
+    tabLabel: 'Supervisores',
+  });
+  const [recordsStats, setRecordsStats] = useState({
+    showingCount: 0,
+    totalCount: 0,
+    scopeLabel: 'Todos os Relatórios',
+  });
+  const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
+  const optionsMenuRef = useRef<HTMLDivElement | null>(null);
+  const [isChangePinOpen, setIsChangePinOpen] = useState(false);
+
+  // Armazenamento em memória para o Modo Convidado (paridade total de versionamento/auditoria)
+  const [guestReports, setGuestReports] = useState<ShiftReportDBRow[]>([]);
+  const [guestRevisionsMap, setGuestRevisionsMap] = useState<
+    Record<string, ShiftReportRevisionRow[]>
+  >({});
+  const guestSeqRef = useRef(1);
+
   const [form, setForm] = useState<ShiftReportForm>(() => INITIAL_FORM());
   const [copied, setCopied] = useState(false);
   const [pdfAction, setPdfAction] = useState<'save' | 'print' | 'whatsapp' | 'email' | null>(null);
@@ -92,9 +153,9 @@ export function App() {
   const [shareMenuOpen, setShareMenuOpen] = useState(false);
   const shareMenuRef = useRef<HTMLDivElement | null>(null);
   const [saving, setSaving] = useState(false);
+  const [editReasonModalOpen, setEditReasonModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [printModal, setPrintModal] = useState<{
     open: boolean;
     savedOk: boolean;
@@ -102,6 +163,231 @@ export function App() {
   }>({ open: false, savedOk: false });
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [isPreviewFullscreen, setIsPreviewFullscreen] = useState(false);
+
+  const fetchAuthStatus = useCallback(async () => {
+    setLoadingAuthStatus(true);
+    try {
+      const response = await fetch('/api/auth/status');
+      const data = (await response.json().catch(() => null)) as AuthStatusResponse | null;
+      if (data && typeof data.configured === 'boolean') {
+        setAuthStatus(data);
+      } else {
+        setAuthStatus({
+          configured: false,
+          schemaReady: false,
+          needsBootstrap: false,
+          members: [],
+          error: 'Resposta inesperada do servidor ao verificar o acesso.',
+        });
+      }
+    } catch {
+      setAuthStatus({
+        configured: false,
+        schemaReady: false,
+        needsBootstrap: false,
+        members: [],
+        error: 'Não foi possível conectar ao servidor.',
+      });
+    } finally {
+      setLoadingAuthStatus(false);
+    }
+  }, []);
+
+  const fetchCatalogBundle = useCallback(async (token: string) => {
+    try {
+      const response = await fetch('/api/catalog', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (response.status === 401) {
+        setAuthToken(null);
+        setAuthUser(null);
+        setViewMode('report');
+        void fetchAuthStatus();
+        return;
+      }
+      const data = (await response.json().catch(() => ({}))) as {
+        catalog?: CatalogBundle;
+      };
+      if (response.ok && data.catalog) {
+        setCatalog(data.catalog);
+      }
+    } catch {
+      // Mantém cache atual silenciosamente se houver oscilação de rede
+    }
+  }, [fetchAuthStatus]);
+
+  useEffect(() => {
+    void fetchAuthStatus();
+  }, [fetchAuthStatus]);
+
+  useEffect(() => {
+    if (!optionsMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        optionsMenuRef.current &&
+        !optionsMenuRef.current.contains(event.target as Node)
+      ) {
+        setOptionsMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOptionsMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [optionsMenuOpen]);
+
+  const isGuest = authToken === GUEST_TOKEN;
+
+  const handleAuthenticated = (token: string, user: AuthUser) => {
+    setAuthToken(token);
+    setAuthUser(user);
+    setViewMode('report');
+    setForm((prev) => ({
+      ...prev,
+      editor: prev.editor?.trim() ? prev.editor : user.nome,
+    }));
+    void fetchCatalogBundle(token);
+  };
+
+  const handleEnterGuest = () => {
+    setAuthToken(GUEST_TOKEN);
+    setAuthUser({
+      id: 'guest',
+      nome: 'Convidado',
+      role: 'supervisor',
+      avatarUrl: null,
+    });
+    setViewMode('report');
+    setForm((prev) => ({
+      ...prev,
+      editor: prev.editor?.trim() ? prev.editor : 'Convidado',
+    }));
+    showFeedback(
+      'success',
+      'Modo Convidado ativo — cadastros e alterações ficam locais até você executar o SQL no Supabase.'
+    );
+  };
+
+  const handleLogout = async () => {
+    const tokenToRevoke = authToken && authToken !== GUEST_TOKEN ? authToken : null;
+    setOptionsMenuOpen(false);
+    setAuthToken(null);
+    setAuthUser(null);
+    setViewMode('report');
+    setIsPreviewOpen(false);
+    setEditReasonModalOpen(false);
+    setIsChangePinOpen(false);
+    setCatalog(EMPTY_CATALOG);
+    setGuestReports([]);
+    setGuestRevisionsMap({});
+    setForm(INITIAL_FORM());
+    if (tokenToRevoke) {
+      try {
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${tokenToRevoke}` },
+        });
+      } catch {
+        // Ignora falha de rede ao encerrar sessão local
+      }
+    }
+    void fetchAuthStatus();
+  };
+
+  const supervisorOptions = useMemo<SmartComboboxOption[]>(
+    () =>
+      catalog.supervisors
+        .filter((s) => s.ativo)
+        .map((s) => ({
+          id: s.id,
+          value: s.nome,
+          label: s.nome,
+          subtitle: 'Supervisor',
+          avatarUrl: s.avatarUrl,
+          showAvatar: true,
+        })),
+    [catalog.supervisors]
+  );
+
+  const ltOptions = useMemo<SmartComboboxOption[]>(
+    () =>
+      catalog.lts
+        .filter((l) => l.ativo)
+        .map((l) => ({
+          id: l.id,
+          value: l.nome,
+          label: l.nome,
+          subtitle: 'Líder de Turno (LT)',
+          avatarUrl: l.avatarUrl,
+          showAvatar: true,
+        })),
+    [catalog.lts]
+  );
+
+  const editorOptions = useMemo<SmartComboboxOption[]>(
+    () => [...supervisorOptions, ...ltOptions],
+    [supervisorOptions, ltOptions]
+  );
+
+  const collaboratorOptions = useMemo<SmartComboboxOption[]>(
+    () =>
+      catalog.collaborators
+        .filter((c) => c.ativo)
+        .map((c) => ({
+          id: c.id,
+          value: c.nome,
+          label: c.nome,
+          subtitle: c.funcao || undefined,
+          avatarUrl: c.avatarUrl,
+          showAvatar: true,
+        })),
+    [catalog.collaborators]
+  );
+
+  const allPeopleOptions = useMemo<SmartComboboxOption[]>(() => {
+    const seen = new Set<string>();
+    const combined: SmartComboboxOption[] = [];
+    for (const opt of [...supervisorOptions, ...ltOptions, ...collaboratorOptions]) {
+      const key = opt.label.trim().toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        combined.push(opt);
+      }
+    }
+    return combined;
+  }, [supervisorOptions, ltOptions, collaboratorOptions]);
+
+  const fleetOptions = useMemo<SmartComboboxOption[]>(
+    () =>
+      catalog.fleets
+        .filter((f) => f.ativo)
+        .map((f) => ({
+          id: f.id,
+          value: f.codigo,
+          label: f.codigo,
+          subtitle: f.categoria || undefined,
+          searchTokens: `${f.prefixo} ${f.numero}`,
+        })),
+    [catalog.fleets]
+  );
+
+  const islandOptions = useMemo<SmartComboboxOption[]>(
+    () =>
+      catalog.islands
+        .filter((isl) => isl.ativo)
+        .map((isl) => ({
+          id: isl.id,
+          value: isl.numero,
+          label: isl.numero,
+          subtitle: isl.descricao || undefined,
+        })),
+    [catalog.islands]
+  );
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
   const previewSheetRef = useRef<HTMLDivElement | null>(null);
   const [fitWidthScale, setFitWidthScale] = useState(0.7);
@@ -420,21 +706,255 @@ export function App() {
     }
   };
 
-  const handleOpenHistory = () => {
-    setIsHistoryOpen(true);
+  const handleOpenRecords = () => {
+    setIsPreviewOpen(false);
+    setViewMode('records');
   };
 
-  const handleSaveReport = async (forceCreateNew = false) => {
+  const handleGuestDeleteReport = (reportId: string, reason: string) => {
+    if (!authUser) return;
+    const nowIso = new Date().toISOString();
+    const target = guestReports.find((r) => r.id === reportId);
+    if (!target || target.deleted_at) return;
+
+    const updated: ShiftReportDBRow = {
+      ...target,
+      deleted_at: nowIso,
+      deleted_by_member_id: authUser.id,
+      deleted_by_name: authUser.nome,
+      delete_reason: reason,
+    };
+
+    const revision: ShiftReportRevisionRow = {
+      id: crypto.randomUUID(),
+      report_id: reportId,
+      version_number: target.version_count ?? 1,
+      action: 'deleted',
+      actor_member_id: authUser.id,
+      actor_name: authUser.nome,
+      actor_role: authUser.role,
+      reason,
+      changed_fields: [],
+      snapshot: extractSnapshotFromDBRow(target),
+      created_at: nowIso,
+    };
+
+    setGuestReports((prev) => prev.map((r) => (r.id === reportId ? updated : r)));
+    setGuestRevisionsMap((prev) => ({
+      ...prev,
+      [reportId]: [revision, ...(prev[reportId] ?? [])],
+    }));
+  };
+
+  const handleGuestRestoreReport = (reportId: string, reason: string) => {
+    if (!authUser) return;
+    const nowIso = new Date().toISOString();
+    const target = guestReports.find((r) => r.id === reportId);
+    if (!target || !target.deleted_at) return;
+
+    const updated: ShiftReportDBRow = {
+      ...target,
+      deleted_at: null,
+      deleted_by_member_id: null,
+      deleted_by_name: '',
+      delete_reason: '',
+    };
+
+    const revision: ShiftReportRevisionRow = {
+      id: crypto.randomUUID(),
+      report_id: reportId,
+      version_number: target.version_count ?? 1,
+      action: 'restored',
+      actor_member_id: authUser.id,
+      actor_name: authUser.nome,
+      actor_role: authUser.role,
+      reason,
+      changed_fields: [],
+      snapshot: extractSnapshotFromDBRow(target),
+      created_at: nowIso,
+    };
+
+    setGuestReports((prev) => prev.map((r) => (r.id === reportId ? updated : r)));
+    setGuestRevisionsMap((prev) => ({
+      ...prev,
+      [reportId]: [revision, ...(prev[reportId] ?? [])],
+    }));
+  };
+
+  const handleSaveReport = async (forceCreateNew = false, editReason?: string) => {
     if (!validateRequiredFields()) return;
-    setSaving(true);
     setFeedback(null);
     setShowValidationErrors(false);
 
     const shouldUpdate = Boolean(form.id) && !forceCreateNew;
-    const endpoint = shouldUpdate ? `/api/reports/${encodeURIComponent(form.id!)}` : '/api/reports';
+
+    // Reedição sempre exige justificativa obrigatória antes de enviar
+    if (shouldUpdate && (!editReason || editReason.trim().length < 5)) {
+      setEditReasonModalOpen(true);
+      return;
+    }
+
+    if (isGuest && authUser) {
+      const nowIso = new Date().toISOString();
+      const nextSnapshot: ReportSnapshotPayload = {
+        periodo: form.periodo,
+        data_turno: form.dataTurno,
+        supervisao: form.supervisao.trim(),
+        editor_lt: form.editorLt.trim(),
+        editor: form.editor.trim(),
+        ausencia: form.ausencias.length > 0 ? 'sim' : form.ausencia,
+        ausencias: form.ausencias,
+        teve_pts: form.ptsLista.length > 0 ? 'sim' : form.tevePts,
+        pts_lista: form.ptsLista,
+        vazamento_jet: form.vazamentosLista.length > 0 ? 'sim' : form.vazamentoJet,
+        vazamentos_lista: form.vazamentosLista,
+        frotas_fora_servico: form.frotasForaServico,
+        frotas_hibernacao: form.frotasHibernacao,
+        frotas_liberadas: form.frotasLiberadas,
+        observacoes_extra: form.observacoesExtra.trim(),
+      };
+
+      if (shouldUpdate && form.id && editReason) {
+        const existing = guestReports.find((r) => r.id === form.id);
+        if (!existing) {
+          showFeedback('error', 'Registro local não encontrado para reedição.');
+          setEditReasonModalOpen(false);
+          return;
+        }
+        const prevSnapshot = extractSnapshotFromDBRow(existing);
+        const changedFields = computeReportFieldChanges(prevSnapshot, nextSnapshot);
+        const nextVersion = (existing.version_count ?? 1) + 1;
+
+        const updatedRow: ShiftReportDBRow = {
+          ...existing,
+          ...nextSnapshot,
+          updated_at: nowIso,
+          version_count: nextVersion,
+          last_edited_at: nowIso,
+          last_edited_by_member_id: authUser.id,
+          last_edited_by_name: authUser.nome,
+          last_edit_reason: editReason.trim(),
+        };
+
+        const revRow: ShiftReportRevisionRow = {
+          id: crypto.randomUUID(),
+          report_id: existing.id,
+          version_number: nextVersion,
+          action: 'edited',
+          actor_member_id: authUser.id,
+          actor_name: authUser.nome,
+          actor_role: authUser.role,
+          reason: editReason.trim(),
+          changed_fields: changedFields,
+          snapshot: nextSnapshot,
+          created_at: nowIso,
+        };
+
+        setGuestReports((prev) => prev.map((r) => (r.id === existing.id ? updatedRow : r)));
+        setGuestRevisionsMap((prev) => ({
+          ...prev,
+          [existing.id]: [revRow, ...(prev[existing.id] ?? [])],
+        }));
+        setForm(dbRowToShiftReportForm(updatedRow));
+        setEditReasonModalOpen(false);
+        setPrintModal({
+          open: true,
+          savedOk: true,
+          numeroRegistro: updatedRow.numero_registro,
+        });
+        showFeedback(
+          'success',
+          `Modo Convidado: Registro #${updatedRow.numero_registro} atualizado para Versão ${nextVersion} com log de auditoria.`
+        );
+        return;
+      }
+
+      const newId = crypto.randomUUID();
+      const newNum = guestSeqRef.current++;
+      const createdRow: ShiftReportDBRow = {
+        id: newId,
+        numero_registro: newNum,
+        created_at: nowIso,
+        updated_at: nowIso,
+        created_by_member_id: authUser.id,
+        created_by_name: authUser.nome,
+        version_count: 1,
+        last_edited_at: null,
+        last_edited_by_member_id: null,
+        last_edited_by_name: '',
+        last_edit_reason: '',
+        deleted_at: null,
+        deleted_by_member_id: null,
+        deleted_by_name: '',
+        delete_reason: '',
+        ...nextSnapshot,
+      };
+      const initialRev: ShiftReportRevisionRow = {
+        id: crypto.randomUUID(),
+        report_id: newId,
+        version_number: 1,
+        action: 'created',
+        actor_member_id: authUser.id,
+        actor_name: authUser.nome,
+        actor_role: authUser.role,
+        reason: 'Emissão original do relatório de turno.',
+        changed_fields: [],
+        snapshot: nextSnapshot,
+        created_at: nowIso,
+      };
+
+      setGuestReports((prev) => [createdRow, ...prev]);
+      setGuestRevisionsMap((prev) => ({ ...prev, [newId]: [initialRev] }));
+      setForm((prev) => ({
+        ...prev,
+        id: undefined,
+        numeroRegistro: undefined,
+        versionCount: undefined,
+        viewingVersion: undefined,
+        lastEditedAt: null,
+        lastEditedByName: '',
+        lastEditReason: '',
+      }));
+      if (!forceCreateNew) {
+        setPrintModal({
+          open: true,
+          savedOk: true,
+          numeroRegistro: newNum,
+        });
+      }
+      showFeedback(
+        'success',
+        `Modo Convidado: Registro #${newNum} (v1) gravado localmente — consulte em Opções → Registros.`
+      );
+      return;
+    }
+
+    setSaving(true);
+
+    const endpoint = shouldUpdate
+      ? `/api/reports/${encodeURIComponent(form.id!)}`
+      : '/api/reports';
     const method = shouldUpdate ? 'PUT' : 'POST';
 
-    const { id: _id, numeroRegistro: _num, ...cleanPayload } = form;
+    const {
+      id: _id,
+      numeroRegistro: _num,
+      versionCount: _vc,
+      viewingVersion: _vv,
+      createdAt: _ca,
+      createdByName: _cbn,
+      lastEditedAt: _lea,
+      lastEditedByName: _lebn,
+      lastEditReason: _ler,
+      deletedAt: _da,
+      deletedByName: _dbn,
+      deleteReason: _dr,
+      ...cleanPayload
+    } = form;
+
+    const requestPayload = shouldUpdate
+      ? { ...cleanPayload, editReason: editReason?.trim() }
+      : cleanPayload;
 
     let savedOk = false;
     let savedNumeroRegistro: number | undefined;
@@ -442,9 +962,17 @@ export function App() {
     try {
       const response = await fetch(endpoint, {
         method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(cleanPayload),
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
+        body: JSON.stringify(requestPayload),
       });
+
+      if (response.status === 401) {
+        void handleLogout();
+        return;
+      }
 
       const contentType = response.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
@@ -469,33 +997,42 @@ export function App() {
       }
 
       savedOk = true;
-      const savedNum = result.report?.numero_registro;
+      const savedReport = result.report;
+      const savedNum = savedReport?.numero_registro;
       savedNumeroRegistro = savedNum ?? form.numeroRegistro;
       const numLabel = savedNum ? ` #${savedNum}` : '';
 
       if (shouldUpdate) {
-        setForm((prev) => ({
-          ...prev,
-          id: result.report?.id ?? prev.id,
-          numeroRegistro: result.report?.numero_registro ?? prev.numeroRegistro,
-        }));
-        showFeedback('success', `Registro${numLabel} atualizado no Supabase com sucesso!`);
+        setEditReasonModalOpen(false);
+        if (savedReport) {
+          setForm(dbRowToShiftReportForm(savedReport));
+        }
+        const newVer = savedReport?.version_count ?? (form.versionCount ?? 1) + 1;
+        showFeedback(
+          'success',
+          `Registro${numLabel} reeditado (Versão ${newVer}) com log de auditoria preservado.`
+        );
       } else {
         setForm((prev) => ({
           ...prev,
           id: undefined,
           numeroRegistro: undefined,
+          versionCount: undefined,
+          viewingVersion: undefined,
+          lastEditedAt: null,
+          lastEditedByName: '',
+          lastEditReason: '',
         }));
         showFeedback(
           'success',
-          `Novo registro${numLabel} salvo no Supabase! Próximo salvamento criará outro registro.`
+          `Novo registro${numLabel} (Versão 1) salvo no Supabase com snapshot original imutável.`
         );
       }
     } catch {
       showFeedback('error', 'Não foi possível conectar ao servidor para salvar o relatório.');
     } finally {
       setSaving(false);
-      if (!forceCreateNew) {
+      if (!forceCreateNew && (!shouldUpdate || savedOk)) {
         setPrintModal({
           open: true,
           savedOk,
@@ -506,7 +1043,7 @@ export function App() {
   };
 
   const handleResetConfirm = () => {
-    setForm(INITIAL_FORM());
+    setForm(INITIAL_FORM(authUser?.nome || ''));
     setOpenSections({
       turno: true,
       efetivo: false,
@@ -525,6 +1062,14 @@ export function App() {
       ...prev,
       id: undefined,
       numeroRegistro: undefined,
+      versionCount: undefined,
+      viewingVersion: undefined,
+      lastEditedAt: null,
+      lastEditedByName: '',
+      lastEditReason: '',
+      deletedAt: null,
+      deletedByName: '',
+      deleteReason: '',
       frotasForaServico: historical.frotasForaServico.map((f) => ({
         ...f,
         id: crypto.randomUUID(),
@@ -539,16 +1084,28 @@ export function App() {
       })),
     }));
     setOpenSections((prev) => ({ ...prev, frotas: true }));
+    setViewMode('report');
     showFeedback('success', 'Frotas importadas! Este formulário criará um novo registro ao salvar.');
   };
 
   const handleLoadAsNewBase = (historical: ShiftReportForm) => {
+    setViewMode('report');
     const nextPeriodo = detectCurrentShift();
     const parsed = parseShiftPeriod(nextPeriodo);
     setForm({
       ...historical,
       id: undefined,
       numeroRegistro: undefined,
+      versionCount: undefined,
+      viewingVersion: undefined,
+      createdAt: undefined,
+      createdByName: undefined,
+      lastEditedAt: null,
+      lastEditedByName: '',
+      lastEditReason: '',
+      deletedAt: null,
+      deletedByName: '',
+      deleteReason: '',
       dataTurno: getTodayISO(),
       periodo: nextPeriodo,
       turno: parsed.turno,
@@ -594,26 +1151,73 @@ export function App() {
     showFeedback('success', 'Dados carregados como base para um novo registro.');
   };
 
+  const handleLoadForEdit = (report: ShiftReportForm) => {
+    setViewMode('report');
+    setForm({ ...report, viewingVersion: undefined });
+    setShowValidationErrors(false);
+    setOpenSections({
+      turno: true,
+      efetivo: report.ausencias.length > 0,
+      pts: report.ptsLista.length > 0,
+      seguranca: report.vazamentosLista.length > 0,
+      frotas:
+        report.frotasForaServico.length +
+          report.frotasHibernacao.length +
+          report.frotasLiberadas.length >
+        0,
+      ocorrencias: Boolean(report.observacoesExtra.trim()),
+    });
+    showFeedback(
+      'success',
+      `Registro ${report.numeroRegistro ? `#${report.numeroRegistro} ` : ''}(v${report.versionCount ?? 1}) carregado para reedição auditada.`
+    );
+  };
+
   const handleExitEditMode = () => {
     setForm((prev) => ({
       ...prev,
       id: undefined,
       numeroRegistro: undefined,
+      versionCount: undefined,
+      viewingVersion: undefined,
+      lastEditedAt: null,
+      lastEditedByName: '',
+      lastEditReason: '',
+      deletedAt: null,
+      deletedByName: '',
+      deleteReason: '',
     }));
     showFeedback('success', 'Modo de novo registro ativado. Ao salvar será criado um novo item.');
   };
 
+  if (!authToken || !authUser) {
+    return (
+      <PinLoginGate
+        status={authStatus}
+        loadingStatus={loadingAuthStatus}
+        onRetryStatus={() => void fetchAuthStatus()}
+        onAuthenticated={handleAuthenticated}
+        onEnterGuest={handleEnterGuest}
+      />
+    );
+  }
+
   return (
     <>
       <div className="min-h-screen flex flex-col no-print">
-        <header className="bg-emerald-950 text-white border-b border-emerald-800 sticky top-0 z-30 shadow-md">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <div className="sticky top-0 z-30 shadow-sm">
+          <header className="bg-emerald-950 text-white border-b border-emerald-800">
+            <div
+              className={`${
+                viewMode !== 'report' ? 'w-full' : 'max-w-7xl mx-auto'
+              } px-4 sm:px-6 h-16 flex items-center justify-between gap-3`}
+            >
             <div className="flex items-center gap-3 min-w-0">
-              <div className="h-10 px-2.5 rounded-[4px] bg-white flex items-center justify-center shadow-xs shrink-0">
+              <div className="flex items-center shrink-0">
                 <img
-                  src="/assets/vibra-logo.png"
+                  src="/assets/aistudio/vlogo11-removebg-preview_8b4ec160.png"
                   alt="Vibra Energia"
-                  className="h-6 sm:h-7 w-auto object-contain block"
+                  className="h-7 sm:h-8 w-auto object-contain block"
                 />
               </div>
               <div className="min-w-0">
@@ -624,91 +1228,302 @@ export function App() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsPreviewOpen((prev) => {
-                    const next = !prev;
-                    if (next) {
-                      setIsPreviewFullscreen(false);
-                      setManualZoom(0.7);
-                    }
-                    return next;
-                  });
-                }}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium border rounded-lg transition cursor-pointer ${
-                  isPreviewOpen
-                    ? 'bg-emerald-700 border-emerald-500 text-white'
-                    : 'bg-emerald-900 hover:bg-emerald-800 text-emerald-100 border-emerald-700'
-                }`}
-                title="Abrir pré-visualização do relatório"
-              >
-                <Eye className="w-4 h-4 text-amber-400" />
-                <span className="hidden sm:inline">Pré-visualizar</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleOpenHistory}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium bg-emerald-900 hover:bg-emerald-800 text-emerald-100 border border-emerald-700 rounded-lg transition cursor-pointer"
-              >
-                <History className="w-4 h-4 text-amber-400" />
-                <span className="hidden sm:inline">REGISTROS</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleSaveReport(false)}
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold bg-amber-400 hover:bg-amber-300 text-emerald-950 rounded-lg transition shadow-xs cursor-pointer disabled:opacity-60"
-              >
-                {saving ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Save className="w-4 h-4" />
-                )}
-                <span>
-                  {saving
-                    ? 'Salvando...'
-                    : isEditingExisting
-                      ? 'Atualizar Registro'
-                      : 'Concluir'}
-                </span>
-              </button>
-
-              {confirmReset ? (
-                <div className="flex items-center gap-1 bg-red-950/90 border border-red-700 rounded-lg px-2 py-1">
-                  <button
-                    type="button"
-                    onClick={handleResetConfirm}
-                    className="text-xs font-bold text-white bg-red-600 hover:bg-red-500 px-2 py-1 rounded cursor-pointer"
-                  >
-                    Limpar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmReset(false)}
-                    className="text-xs text-slate-200 hover:text-white px-1.5 py-1 cursor-pointer"
-                    title="Cancelar limpeza"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ) : (
+              {/* Menu Opções (Registros, Gerenciar, Alterar PIN, Sair) */}
+              <div ref={optionsMenuRef} className="relative">
                 <button
                   type="button"
-                  onClick={() => setConfirmReset(true)}
-                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium bg-emerald-900 hover:bg-red-900/80 text-emerald-200 hover:text-white border border-emerald-700 rounded-lg transition cursor-pointer"
-                  title="Limpar formulário"
+                  aria-haspopup="menu"
+                  aria-expanded={optionsMenuOpen}
+                  onClick={() => setOptionsMenuOpen((prev) => !prev)}
+                  className={`inline-flex items-center gap-2 pl-2 pr-2.5 py-1.5 text-xs sm:text-sm font-medium border rounded-lg transition cursor-pointer ${
+                    optionsMenuOpen || viewMode !== 'report'
+                      ? 'bg-emerald-800 border-emerald-500 text-white'
+                      : 'bg-emerald-900 hover:bg-emerald-800 text-emerald-100 border-emerald-700'
+                  }`}
+                  title="Opções e gerenciamento"
                 >
-                  <BrushCleaning className="w-4 h-4" />
+                  <PersonAvatar
+                    name={authUser.nome}
+                    avatarUrl={authUser.avatarUrl}
+                    size="xs"
+                    className="border-emerald-600"
+                  />
+                  <span className="hidden md:inline">Opções</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-emerald-200 transition-transform ${
+                      optionsMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
-              )}
 
+                {optionsMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 mt-2 w-60 bg-white text-slate-800 rounded-xl border border-slate-200 shadow-2xl overflow-hidden z-50"
+                  >
+                    <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center gap-2.5">
+                      <PersonAvatar
+                        name={authUser.nome}
+                        avatarUrl={authUser.avatarUrl}
+                        size="sm"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 truncate">
+                          {authUser.nome}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {isGuest
+                            ? 'Modo Convidado (Local)'
+                            : authUser.role === 'supervisor'
+                              ? 'Supervisor'
+                              : 'Líder de Turno (LT)'}
+                        </div>
+                      </div>
+                    </div>
 
+                    <div className="py-1">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOptionsMenuOpen(false);
+                          if (viewMode === 'records') {
+                            setViewMode('report');
+                          } else {
+                            handleOpenRecords();
+                          }
+                        }}
+                        className="w-full px-3.5 py-2.5 text-left text-xs sm:text-sm font-medium text-slate-800 hover:bg-emerald-50 hover:text-emerald-950 flex items-center gap-2.5 transition cursor-pointer"
+                      >
+                        <History className="w-4 h-4 text-emerald-800 shrink-0" />
+                        <span>
+                          {viewMode === 'records' ? 'Voltar ao Relatório' : 'Registros'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOptionsMenuOpen(false);
+                          setIsPreviewOpen(false);
+                          setViewMode((prev) =>
+                            prev === 'manage' ? 'report' : 'manage'
+                          );
+                        }}
+                        className="w-full px-3.5 py-2.5 text-left text-xs sm:text-sm font-medium text-slate-800 hover:bg-emerald-50 hover:text-emerald-950 flex items-center gap-2.5 transition cursor-pointer"
+                      >
+                        <SlidersHorizontal className="w-4 h-4 text-emerald-800 shrink-0" />
+                        <span>
+                          {viewMode === 'manage' ? 'Voltar ao Relatório' : 'Gerenciar'}
+                        </span>
+                      </button>
+
+                      {!isGuest && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOptionsMenuOpen(false);
+                            setIsChangePinOpen(true);
+                          }}
+                          className="w-full px-3.5 py-2.5 text-left text-xs sm:text-sm font-medium text-slate-800 hover:bg-emerald-50 hover:text-emerald-950 flex items-center gap-2.5 transition cursor-pointer"
+                        >
+                          <KeyRound className="w-4 h-4 text-slate-500 shrink-0" />
+                          <span>Alterar meu PIN</span>
+                        </button>
+                      )}
+
+                      <div className="my-1 border-t border-slate-200" />
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => void handleLogout()}
+                        className="w-full px-3.5 py-2.5 text-left text-xs sm:text-sm font-medium text-red-700 hover:bg-red-50 flex items-center gap-2.5 transition cursor-pointer"
+                      >
+                        <LogOut className="w-4 h-4 shrink-0" />
+                        <span>
+                          {isGuest ? 'Sair do Modo Convidado' : 'Trocar Usuário / Sair'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </header>
+          </header>
+
+          {/* Sub-cabeçalho fixo ao topo em todo o app */}
+          <div
+            role="region"
+            aria-label="Sub-cabeçalho"
+            className="w-full bg-white border-b border-slate-200"
+          >
+            {viewMode === 'manage' ? (
+              <div className="w-full px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('report')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-950 bg-slate-100 hover:bg-emerald-50 border border-slate-300 hover:border-emerald-400 rounded-md transition cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    Voltar ao Relatório
+                  </button>
+                  <div className="h-4 w-px bg-slate-300 hidden sm:block" />
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-bold text-slate-900 truncate">
+                      Gerenciar Cadastros e Acessos
+                    </h2>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 text-xs text-slate-600 tabular-nums">
+                  <span>
+                    <strong className="text-slate-900">{manageStats.activeCount}</strong> ativos de{' '}
+                    <strong className="text-slate-900">{manageStats.totalCount}</strong> registros
+                  </span>
+                </div>
+              </div>
+            ) : viewMode === 'records' ? (
+              <div className="w-full px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('report')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-950 bg-slate-100 hover:bg-emerald-50 border border-slate-300 hover:border-emerald-400 rounded-md transition cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    Voltar ao Relatório
+                  </button>
+                  <div className="h-4 w-px bg-slate-300 hidden sm:block" />
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-bold text-slate-900 truncate">
+                      Registros de Relatórios
+                    </h2>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 text-xs text-slate-600 tabular-nums">
+                  <span>
+                    <strong className="text-slate-900">{recordsStats.totalCount}</strong> registro(s)
+                    {' · '}
+                    {recordsStats.scopeLabel}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <h2 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                    Relatório de Turno
+                  </h2>
+                  <div className="h-4 w-px bg-slate-300 hidden md:block" />
+                  <span className="hidden md:inline text-xs font-medium text-slate-600 truncate">
+                    {formatDateBR(form.dataTurno)} • {form.turno || 'Turno'}
+                  </span>
+                  <span className="hidden lg:inline text-xs font-medium text-slate-400 tabular-nums">
+                    ({openCount}/{SECTION_KEYS.length} abertas)
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAllSections(!allSectionsOpen)}
+                    title={allSectionsOpen ? 'Recolher todas as seções' : 'Expandir todas as seções'}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-md transition cursor-pointer"
+                  >
+                    <ChevronsUpDown className="w-3.5 h-3.5 text-emerald-800" />
+                    <span className="hidden md:inline">
+                      {allSectionsOpen ? 'Recolher' : 'Expandir'}
+                    </span>
+                  </button>
+
+                  <div className="h-4 w-px bg-slate-200 hidden sm:block" />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPreviewOpen((prev) => {
+                        const next = !prev;
+                        if (next) {
+                          setIsPreviewFullscreen(false);
+                          setManualZoom(0.7);
+                        }
+                        return next;
+                      });
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold border rounded-md transition cursor-pointer ${
+                      isPreviewOpen
+                        ? 'bg-emerald-800 border-emerald-800 text-white'
+                        : 'bg-slate-100 hover:bg-emerald-50 text-emerald-950 border-slate-300 hover:border-emerald-400'
+                    }`}
+                    title="Abrir pré-visualização do relatório"
+                  >
+                    <Eye
+                      className={`w-3.5 h-3.5 ${
+                        isPreviewOpen ? 'text-amber-300' : 'text-emerald-800'
+                      }`}
+                    />
+                    <span className="hidden sm:inline">Pré-visualizar</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveReport(false)}
+                    disabled={saving}
+                    className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 text-xs font-semibold bg-emerald-800 hover:bg-emerald-900 text-white border border-emerald-800 rounded-md transition shadow-2xs cursor-pointer disabled:opacity-60"
+                  >
+                    {saving ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Save className="w-3.5 h-3.5 text-amber-300" />
+                    )}
+                    <span>
+                      {saving
+                        ? 'Salvando...'
+                        : isEditingExisting
+                          ? 'Atualizar Registro'
+                          : 'Concluir'}
+                    </span>
+                  </button>
+
+                  {confirmReset ? (
+                    <div className="flex items-center gap-1 bg-red-50 border border-red-300 rounded-md px-1.5 py-0.5">
+                      <button
+                        type="button"
+                        onClick={handleResetConfirm}
+                        className="text-xs font-bold text-white bg-red-600 hover:bg-red-700 px-2 py-1 rounded cursor-pointer"
+                      >
+                        Limpar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmReset(false)}
+                        className="text-xs text-slate-600 hover:text-slate-900 px-1 py-1 cursor-pointer"
+                        title="Cancelar limpeza"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReset(true)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold bg-slate-100 hover:bg-red-50 text-slate-600 hover:text-red-700 border border-slate-300 hover:border-red-300 rounded-md transition cursor-pointer"
+                      title="Limpar formulário"
+                    >
+                      <BrushCleaning className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
 
         {feedback && (
           <div
@@ -735,57 +1550,75 @@ export function App() {
           </div>
         )}
 
-        {isEditingExisting && (
-          <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5">
-            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-amber-950">
-              <div className="flex items-center gap-2 font-medium">
-                <Pencil className="w-4 h-4 text-amber-700 shrink-0" />
-                <span>
-                  Editando registro existente{' '}
-                  {form.numeroRegistro ? `#${form.numeroRegistro}` : ''} (
-                  {formatDateBR(form.dataTurno)} — {form.periodo})
-                </span>
+        {viewMode === 'manage' ? (
+          <CatalogManagerView
+            authToken={authToken}
+            currentUser={authUser}
+            isGuest={isGuest}
+            guestCatalog={catalog}
+            onGuestCatalogChange={setCatalog}
+            onStatsChange={setManageStats}
+            onCatalogChanged={() => {
+              if (!isGuest) void fetchCatalogBundle(authToken);
+            }}
+            onNotify={showFeedback}
+          />
+        ) : viewMode === 'records' ? (
+          <ReportsRegistryView
+            authToken={authToken}
+            currentUser={authUser}
+            isGuest={isGuest}
+            guestReports={guestReports}
+            guestRevisionsMap={guestRevisionsMap}
+            onGuestDeleteReport={handleGuestDeleteReport}
+            onGuestRestoreReport={handleGuestRestoreReport}
+            onStatsChange={setRecordsStats}
+            onEditReport={handleLoadForEdit}
+            onLoadAsNewBase={handleLoadAsNewBase}
+            onLoadFleetsOnly={handleLoadFleetsOnly}
+            onBackToNewReport={() => setViewMode('report')}
+            onNotify={showFeedback}
+          />
+        ) : (
+          <>
+            {isEditingExisting && (
+              <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5">
+                <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-amber-950">
+                  <div className="flex items-center gap-2 font-medium">
+                    <Pencil className="w-4 h-4 text-amber-700 shrink-0" />
+                    <span>
+                      Reeditando registro{' '}
+                      {form.numeroRegistro ? `#${form.numeroRegistro}` : ''} · Versão atual v
+                      {form.versionCount ?? 1} ({formatDateBR(form.dataTurno)} — {form.periodo}). Ao
+                      atualizar, será gravada a v{(form.versionCount ?? 1) + 1} preservando o
+                      original.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleSaveReport(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg transition cursor-pointer disabled:opacity-60"
+                    >
+                      <FilePlus2 className="w-3.5 h-3.5" />
+                      Salvar como Novo Registro
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExitEditMode}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-semibold rounded-lg transition cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      Sair da Edição
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void handleSaveReport(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg transition cursor-pointer disabled:opacity-60"
-                >
-                  <FilePlus2 className="w-3.5 h-3.5" />
-                  Salvar como Novo Registro
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExitEditMode}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-semibold rounded-lg transition cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  Sair da Edição
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+            )}
 
-        <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 bg-white">
+            <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 bg-white">
           <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2 px-1">
-              <span className="text-xs font-medium text-slate-500">
-                {openCount} de {SECTION_KEYS.length} seções abertas
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setAllSections(!allSectionsOpen)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-lg shadow-2xs transition cursor-pointer"
-                >
-                  <ChevronsUpDown className="w-3.5 h-3.5 text-emerald-700" />
-                  <span>{allSectionsOpen ? 'Recolher todas' : 'Expandir todas'}</span>
-                </button>
-              </div>
-            </div>
 
             <CollapsibleSection
               title="1. Identificação do Turno"
@@ -889,22 +1722,25 @@ export function App() {
                     >
                       Supervisão <span className="text-red-600">*</span>
                     </label>
-                    <input
+                    <SmartCombobox
                       id="campo-supervisao"
-                      type="text"
+                      mode="person"
+                      showChevron
                       required
-                      aria-required="true"
-                      aria-invalid={showValidationErrors && validationErrors.supervisao}
-                      data-required-invalid={
+                      ariaInvalid={showValidationErrors && validationErrors.supervisao}
+                      dataRequiredInvalid={
                         showValidationErrors && validationErrors.supervisao
                           ? 'true'
                           : undefined
                       }
                       value={form.supervisao ?? ''}
-                      onChange={(e) =>
-                        setForm((prev) => ({ ...prev, supervisao: e.target.value }))
+                      onChange={(next) =>
+                        setForm((prev) => ({ ...prev, supervisao: next }))
                       }
-                      className={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 ${
+                      options={supervisorOptions}
+                      placeholder="Selecione ou digite"
+                      emptyHint="Nenhum supervisor cadastrado em Gerenciar."
+                      inputClassName={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 ${
                         showValidationErrors && validationErrors.supervisao
                           ? 'border-red-500 bg-red-50/40 focus:ring-red-500'
                           : 'border-slate-300 focus:ring-emerald-600'
@@ -924,25 +1760,28 @@ export function App() {
                     >
                       Líder de Turno (LT) <span className="text-red-600">*</span>
                     </label>
-                    <input
+                    <SmartCombobox
                       id="campo-lider-turno"
-                      type="text"
+                      mode="person"
+                      showChevron
                       required
-                      aria-required="true"
-                      aria-invalid={showValidationErrors && validationErrors.editorLt}
-                      data-required-invalid={
+                      ariaInvalid={showValidationErrors && validationErrors.editorLt}
+                      dataRequiredInvalid={
                         showValidationErrors && validationErrors.editorLt
                           ? 'true'
                           : undefined
                       }
                       value={form.editorLt}
-                      onChange={(e) =>
+                      onChange={(next) =>
                         setForm((prev) => ({
                           ...prev,
-                          editorLt: e.target.value,
+                          editorLt: next,
                         }))
                       }
-                      className={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 ${
+                      options={ltOptions}
+                      placeholder="Selecione ou digite"
+                      emptyHint="Nenhum LT cadastrado em Gerenciar."
+                      inputClassName={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 ${
                         showValidationErrors && validationErrors.editorLt
                           ? 'border-red-500 bg-red-50/40 focus:ring-red-500'
                           : 'border-slate-300 focus:ring-emerald-600'
@@ -962,22 +1801,25 @@ export function App() {
                     >
                       Editor <span className="text-red-600">*</span>
                     </label>
-                    <input
+                    <SmartCombobox
                       id="campo-editor"
-                      type="text"
+                      mode="person"
+                      showChevron
                       required
-                      aria-required="true"
-                      aria-invalid={showValidationErrors && validationErrors.editor}
-                      data-required-invalid={
+                      ariaInvalid={showValidationErrors && validationErrors.editor}
+                      dataRequiredInvalid={
                         showValidationErrors && validationErrors.editor
                           ? 'true'
                           : undefined
                       }
                       value={form.editor ?? ''}
-                      onChange={(e) =>
-                        setForm((prev) => ({ ...prev, editor: e.target.value }))
+                      onChange={(next) =>
+                        setForm((prev) => ({ ...prev, editor: next }))
                       }
-                      className={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 ${
+                      options={editorOptions}
+                      placeholder="Selecione ou digite"
+                      emptyHint="Nenhum membro cadastrado em Gerenciar."
+                      inputClassName={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 ${
                         showValidationErrors && validationErrors.editor
                           ? 'border-red-500 bg-red-50/40 focus:ring-red-500'
                           : 'border-slate-300 focus:ring-emerald-600'
@@ -1014,6 +1856,7 @@ export function App() {
             >
               <AbsenceListManager
                 items={form.ausencias ?? []}
+                collaboratorOptions={collaboratorOptions}
                 onChange={(updated) =>
                   setForm((prev) => ({
                     ...prev,
@@ -1046,6 +1889,7 @@ export function App() {
             >
               <WorkPermitListManager
                 items={form.ptsLista}
+                issuerOptions={allPeopleOptions}
                 onChange={(updated) =>
                   setForm((prev) => ({
                     ...prev,
@@ -1078,6 +1922,9 @@ export function App() {
             >
               <JetLeakListManager
                 items={form.vazamentosLista}
+                fleetOptions={fleetOptions}
+                islandOptions={islandOptions}
+                collaboratorOptions={collaboratorOptions}
                 onChange={(updated) =>
                   setForm((prev) => ({
                     ...prev,
@@ -1093,7 +1940,7 @@ export function App() {
               icon={<Truck className="w-5 h-5 text-emerald-700 shrink-0" />}
               isOpen={openSections.frotas}
               onToggle={() => toggleSection('frotas')}
-              contentClassName="space-y-6"
+              contentClassName="space-y-2.5"
               summary={(() => {
                 const totalFrotas =
                   form.frotasForaServico.length +
@@ -1117,9 +1964,10 @@ export function App() {
                   badgeColor="amber"
                   formId="fleet-out-of-service-form"
                   prefixMask="srv-1234"
-                  prefixPlaceholder="SRV-1234"
+                  prefixPlaceholder="SRV-2125"
                   descriptionLabel="Observações"
                   descriptionPlaceholder="Observações"
+                  fleetOptions={fleetOptions}
                   reasonOptions={[
                     'Mecânica',
                     'Elétrica',
@@ -1134,24 +1982,21 @@ export function App() {
                   }
                 />
 
-                <hr className="border-slate-100" />
-
                 <FleetListManager
                   title="Em Hibernação"
                   badgeColor="sky"
                   formId="fleet-hibernation-form"
                   useDateRange
                   prefixMask="srv-1234"
-                  prefixPlaceholder="SRV-1234"
+                  prefixPlaceholder="SRV-2125"
                   descriptionLabel="Observações"
                   descriptionPlaceholder="Observações"
+                  fleetOptions={fleetOptions}
                   items={form.frotasHibernacao}
                   onChange={(updated) =>
                     setForm((prev) => ({ ...prev, frotasHibernacao: updated }))
                   }
                 />
-
-                <hr className="border-slate-100" />
 
                 <FleetListManager
                   title="Liberado"
@@ -1159,11 +2004,13 @@ export function App() {
                   formId="fleet-released-form"
                   showObservations
                   prefixMask="srv-1234"
-                  prefixPlaceholder="SRV-1234"
+                  prefixPlaceholder="SRV-2125"
                   reasonLabel="Setor"
                   descriptionLabel="Responsável"
-                  descriptionPlaceholder=""
-                  descriptionMaxLength={15}
+                  descriptionPlaceholder="Selecione ou digite"
+                  descriptionMaxLength={40}
+                  fleetOptions={fleetOptions}
+                  responsibleOptions={allPeopleOptions}
                   reasonOptions={[
                     'Mecânica',
                     'Elétrica',
@@ -1238,6 +2085,8 @@ export function App() {
             </CollapsibleSection>
           </div>
         </main>
+          </>
+        )}
 
         <div
           aria-hidden={!isPreviewOpen}
@@ -1594,31 +2443,27 @@ export function App() {
 
       <PrintSheet form={form} />
 
-      <HistoryModal
-        isOpen={isHistoryOpen}
-        onClose={() => setIsHistoryOpen(false)}
-        onLoadFull={(report) => {
-          setForm(report);
-          setShowValidationErrors(false);
-          setOpenSections({
-            turno: true,
-            efetivo: report.ausencias.length > 0,
-            pts: report.ptsLista.length > 0,
-            seguranca: report.vazamentosLista.length > 0,
-            frotas:
-              report.frotasForaServico.length +
-                report.frotasHibernacao.length +
-                report.frotasLiberadas.length >
-              0,
-            ocorrencias: Boolean(report.observacoesExtra.trim()),
-          });
-          showFeedback(
-            'success',
-            `Registro ${report.numeroRegistro ? `#${report.numeroRegistro} ` : ''}carregado para edição.`
-          );
+      <ActionReasonModal
+        isOpen={editReasonModalOpen}
+        mode="edit"
+        reportNumber={form.numeroRegistro}
+        currentVersion={form.versionCount ?? 1}
+        actor={authUser}
+        submitting={saving}
+        onCancel={() => {
+          if (!saving) setEditReasonModalOpen(false);
         }}
-        onLoadAsNew={handleLoadAsNewBase}
-        onLoadFleetsOnly={handleLoadFleetsOnly}
+        onConfirm={(reason) => handleSaveReport(false, reason)}
+      />
+
+      <ChangePinModal
+        isOpen={isChangePinOpen}
+        authToken={authToken}
+        userName={authUser.nome}
+        onClose={() => setIsChangePinOpen(false)}
+        onSuccess={() =>
+          showFeedback('success', 'Seu PIN de 4 dígitos foi atualizado com sucesso.')
+        }
       />
 
       {printModal.open && (

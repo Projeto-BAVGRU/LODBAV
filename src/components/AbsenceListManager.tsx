@@ -1,10 +1,12 @@
 import React, { useRef, useState } from 'react';
-import { Plus, Trash2, Edit2, Check, X, Clock, ChevronDown } from 'lucide-react';
+import { BrushCleaning, Plus, Trash2, Edit2, Check, X, Clock, ChevronDown } from 'lucide-react';
 import { AbsenceItem, AbsenceReasonType } from '../types/report';
+import { SmartCombobox, type SmartComboboxOption } from './SmartCombobox';
 
 interface AbsenceListManagerProps {
   items: AbsenceItem[];
   onChange: (updated: AbsenceItem[]) => void;
+  collaboratorOptions?: SmartComboboxOption[];
 }
 
 const REASON_OPTIONS: {
@@ -38,11 +40,13 @@ function getReasonMeta(motivo: AbsenceReasonType) {
 export const AbsenceListManager: React.FC<AbsenceListManagerProps> = ({
   items,
   onChange,
+  collaboratorOptions = [],
 }) => {
   const [nome, setNome] = useState('');
   const [motivo, setMotivo] = useState<AbsenceReasonType>('sem_justificativa');
   const [horarioSaida, setHorarioSaida] = useState('');
   const [observacao, setObservacao] = useState('');
+  const [showAddForm, setShowAddForm] = useState(false);
   const timeInputRef = useRef<HTMLInputElement | null>(null);
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -69,6 +73,25 @@ export const AbsenceListManager: React.FC<AbsenceListManagerProps> = ({
     setMotivo('sem_justificativa');
     setHorarioSaida('');
     setObservacao('');
+    setShowAddForm(false);
+  };
+
+  const hasDraftValues = Boolean(
+    nome.trim() ||
+      observacao.trim() ||
+      horarioSaida.trim() ||
+      motivo !== 'sem_justificativa'
+  );
+
+  const handleClearForm = () => {
+    if (hasDraftValues) {
+      setNome('');
+      setMotivo('sem_justificativa');
+      setHorarioSaida('');
+      setObservacao('');
+      return;
+    }
+    setShowAddForm(false);
   };
 
   const handleRemove = (id: string) => {
@@ -148,12 +171,13 @@ export const AbsenceListManager: React.FC<AbsenceListManagerProps> = ({
                               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                                 Nome do colaborador
                               </label>
-                              <input
-                                type="text"
+                              <SmartCombobox
+                                mode="person"
                                 value={editNome}
-                                onChange={(e) => setEditNome(e.target.value)}
+                                onChange={setEditNome}
+                                options={collaboratorOptions}
                                 placeholder="Nome do colaborador"
-                                className="w-full px-2.5 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                inputClassName="w-full px-2.5 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                               />
                             </div>
 
@@ -294,121 +318,147 @@ export const AbsenceListManager: React.FC<AbsenceListManagerProps> = ({
         </div>
       )}
 
-      <form
-        id="absence-add-form"
-        onSubmit={handleAdd}
-        className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-end gap-2">
-          <div className="flex-1 min-w-0">
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Nome do colaborador
-            </label>
-            <input
-              type="text"
-              value={nome}
-              onChange={(e) => setNome(e.target.value)}
-              placeholder="Nome do colaborador"
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
-          </div>
-
-          <div className="w-full sm:w-auto shrink-0">
-            <label
-              htmlFor="absence-reason-select"
-              className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap"
-            >
-              Ausência
-            </label>
-            <div className="relative inline-block w-full sm:w-auto">
-              <select
-                id="absence-reason-select"
-                value={motivo}
-                onChange={(e) => {
-                  const next = e.target.value as AbsenceReasonType;
-                  setMotivo(next);
-                  if (next !== 'saida_turno') {
-                    setHorarioSaida('');
-                  }
-                }}
-                className="w-full sm:w-auto appearance-none pl-3 pr-8 py-2 text-sm font-medium bg-white text-slate-800 border border-slate-300 rounded-lg hover:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-600 cursor-pointer transition"
-              >
-                {REASON_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
-            </div>
-          </div>
-
-          <div className="flex-1 min-w-0">
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Motivo
-            </label>
-            <input
-              type="text"
-              value={observacao}
-              onChange={(e) => setObservacao(e.target.value)}
-              maxLength={30}
-              placeholder="Ex. Atestado, Exame, Curso, Treinamento,..."
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
-          </div>
-
-          <div className="w-full sm:w-auto shrink-0">
-            <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
-              Hr. de Saída
-            </label>
-            <div className="relative inline-flex items-center w-full sm:w-auto">
-              <button
-                type="button"
-                disabled={motivo !== 'saida_turno'}
-                onClick={() => {
-                  const input = timeInputRef.current;
-                  if (!input) return;
-                  input.focus();
-                  try {
-                    input.showPicker?.();
-                  } catch {
-                    // Fallback to standard focus when showPicker is unavailable
-                  }
-                }}
-                aria-label="Selecionar horário de saída"
-                className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded transition ${
-                  motivo === 'saida_turno'
-                    ? 'text-emerald-700 hover:text-emerald-900 cursor-pointer'
-                    : 'text-slate-400 cursor-not-allowed'
-                }`}
-              >
-                <Clock className="w-4 h-4" />
-              </button>
-              <input
-                ref={timeInputRef}
-                type="time"
-                value={motivo === 'saida_turno' ? horarioSaida : ''}
-                onChange={(e) => setHorarioSaida(e.target.value)}
-                disabled={motivo !== 'saida_turno'}
-                className="w-full sm:w-auto pl-2.5 pr-9 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed [&::-webkit-calendar-picker-indicator]:hidden"
+      {showAddForm ? (
+        <div className="flex flex-col sm:flex-row sm:items-stretch gap-2">
+          <form
+            id="absence-add-form"
+            onSubmit={handleAdd}
+            className="flex-1 min-w-0 p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+          >
+          <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+            <div className="flex-1 min-w-0">
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Nome do colaborador
+              </label>
+              <SmartCombobox
+                mode="person"
+                value={nome}
+                onChange={setNome}
+                options={collaboratorOptions}
+                placeholder="Digite ou selecione o colaborador"
+                inputClassName="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
+
+            <div className="w-full sm:w-auto shrink-0">
+              <label
+                htmlFor="absence-reason-select"
+                className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap"
+              >
+                Ausência
+              </label>
+              <div className="relative inline-block w-full sm:w-auto">
+                <select
+                  id="absence-reason-select"
+                  value={motivo}
+                  onChange={(e) => {
+                    const next = e.target.value as AbsenceReasonType;
+                    setMotivo(next);
+                    if (next !== 'saida_turno') {
+                      setHorarioSaida('');
+                    }
+                  }}
+                  className="w-full sm:w-auto appearance-none pl-3 pr-8 py-2 text-sm font-medium bg-white text-slate-800 border border-slate-300 rounded-lg hover:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-600 cursor-pointer transition"
+                >
+                  {REASON_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+              </div>
+            </div>
+
+            <div className="flex-1 min-w-0">
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Motivo
+              </label>
+              <input
+                type="text"
+                value={observacao}
+                onChange={(e) => setObservacao(e.target.value)}
+                maxLength={30}
+                placeholder="Ex. Atestado, Exame, Curso, Treinamento,..."
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+
+            <div className="w-full sm:w-auto shrink-0">
+              <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                Hr. de Saída
+              </label>
+              <div className="relative inline-flex items-center w-full sm:w-auto">
+                <button
+                  type="button"
+                  disabled={motivo !== 'saida_turno'}
+                  onClick={() => {
+                    const input = timeInputRef.current;
+                    if (!input) return;
+                    input.focus();
+                    try {
+                      input.showPicker?.();
+                    } catch {
+                      // Fallback to standard focus when showPicker is unavailable
+                    }
+                  }}
+                  aria-label="Selecionar horário de saída"
+                  className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded transition ${
+                    motivo === 'saida_turno'
+                      ? 'text-emerald-700 hover:text-emerald-900 cursor-pointer'
+                      : 'text-slate-400 cursor-not-allowed'
+                  }`}
+                >
+                  <Clock className="w-4 h-4" />
+                </button>
+                <input
+                  ref={timeInputRef}
+                  type="time"
+                  value={motivo === 'saida_turno' ? horarioSaida : ''}
+                  onChange={(e) => setHorarioSaida(e.target.value)}
+                  disabled={motivo !== 'saida_turno'}
+                  className="w-full sm:w-auto pl-2.5 pr-9 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed [&::-webkit-calendar-picker-indicator]:hidden"
+                />
+              </div>
+            </div>
           </div>
+        </form>
+
+        <div className="flex sm:flex-col items-center justify-end sm:justify-start gap-1.5 shrink-0">
+          <button
+            type="submit"
+            form="absence-add-form"
+            disabled={!nome.trim()}
+            title="Concluir e adicionar colaborador"
+            aria-label="Concluir e adicionar colaborador"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center w-full sm:w-10 h-10 bg-emerald-800 hover:bg-emerald-900 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-lg transition cursor-pointer shadow-2xs"
+          >
+            <Check className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleClearForm}
+            title={hasDraftValues ? 'Limpar campos' : 'Fechar formulário'}
+            aria-label={hasDraftValues ? 'Limpar campos' : 'Fechar formulário'}
+            className="flex-1 sm:flex-none inline-flex items-center justify-center w-full sm:w-10 h-10 bg-white hover:bg-red-50 text-slate-600 hover:text-red-700 border border-slate-300 hover:border-red-300 rounded-lg transition cursor-pointer"
+          >
+            <BrushCleaning className="w-4 h-4" />
+          </button>
         </div>
-
-      </form>
-
-      <div className="flex justify-end">
-        <button
-          type="submit"
-          form="absence-add-form"
-          disabled={!nome.trim()}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold rounded-lg transition cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Adicionar colaborador
-        </button>
       </div>
+      ) : (
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowAddForm(true)}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Registro
+          </button>
+        </div>
+      )}
     </div>
   );
 };

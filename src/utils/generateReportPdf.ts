@@ -6,6 +6,7 @@ import {
   generateFormattedReport,
   parseShiftPeriod,
 } from './formatReport';
+import { buildVersionStampInfo } from './reportMapper';
 
 const LETTERHEAD_SRC = '/assets/aistudio/papel_timbrado_vibra_3711311a.jpeg';
 const LOGO_SRC = '/assets/vibra-logo.png';
@@ -112,7 +113,9 @@ function buildPdfFilename(form: ShiftReportForm): string {
     .replace(/^-+|-+$/g, '')
     .toUpperCase();
   const regPart = form.numeroRegistro ? `-Reg-${form.numeroRegistro}` : '';
-  return `Relatorio-Turno-${datePart}-${shiftRaw || 'TURNO'}${regPart}.pdf`;
+  const activeVer = form.viewingVersion ?? form.versionCount ?? 1;
+  const verPart = activeVer > 1 || form.viewingVersion ? `-v${activeVer}` : '';
+  return `Relatorio-Turno-${datePart}-${shiftRaw || 'TURNO'}${regPart}${verPart}.pdf`;
 }
 
 export function warmReportPdfAssets(): void {
@@ -277,7 +280,77 @@ export async function generateReportPdfFile(
     }
   });
 
-  y += headerBoxHeight + 3.4;
+  y += headerBoxHeight + 2.4;
+
+  // Official version & revision audit stamp when report has been edited, deleted, or is a historical snapshot
+  const versionStamp = buildVersionStampInfo(form);
+  if (versionStamp) {
+    const stampPadX = 2.6;
+    const stampPadY = 1.9;
+    const stampMaxW = CONTENT_WIDTH_MM - stampPadX * 2;
+    const stampHeaderLine = `${versionStamp.title} — ${versionStamp.detail}`;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.4);
+    const titleLines = doc.splitTextToSize(stampHeaderLine, stampMaxW) as string[];
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    const reasonLines = versionStamp.reason
+      ? (doc.splitTextToSize(`Motivo: ${versionStamp.reason}`, stampMaxW) as string[])
+      : [];
+
+    const stampLineH = 3.4;
+    const stampHeight =
+      stampPadY * 2 +
+      titleLines.length * stampLineH +
+      (reasonLines.length > 0 ? reasonLines.length * stampLineH + 0.6 : 0);
+
+    ensureSpace(stampHeight + 3);
+
+    if (versionStamp.tone === 'deleted') {
+      doc.setFillColor(254, 242, 242);
+      doc.setDrawColor(254, 202, 202);
+    } else if (versionStamp.tone === 'edited') {
+      doc.setFillColor(255, 251, 235);
+      doc.setDrawColor(253, 230, 138);
+    } else {
+      doc.setFillColor(241, 245, 249);
+      doc.setDrawColor(203, 213, 225);
+    }
+
+    doc.rect(MARGIN_X_MM, y, CONTENT_WIDTH_MM, stampHeight, 'F');
+    doc.setLineWidth(0.25);
+    doc.line(MARGIN_X_MM, y, MARGIN_X_MM + CONTENT_WIDTH_MM, y);
+    doc.line(MARGIN_X_MM, y + stampHeight, MARGIN_X_MM + CONTENT_WIDTH_MM, y + stampHeight);
+
+    let sy = y + stampPadY + 2.4;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.4);
+    if (versionStamp.tone === 'deleted') {
+      doc.setTextColor(127, 29, 29);
+    } else if (versionStamp.tone === 'edited') {
+      doc.setTextColor(120, 53, 15);
+    } else {
+      doc.setTextColor(15, 23, 42);
+    }
+    for (const line of titleLines) {
+      doc.text(line, MARGIN_X_MM + stampPadX, sy);
+      sy += stampLineH;
+    }
+
+    if (reasonLines.length > 0) {
+      sy += 0.4;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.2);
+      for (const line of reasonLines) {
+        doc.text(line, MARGIN_X_MM + stampPadX, sy);
+        sy += stampLineH;
+      }
+    }
+
+    y += stampHeight + 2.8;
+  } else {
+    y += 1.0;
+  }
 
   // Helpers for clean left-accented corporate sections & open horizontal-ruled tables
   const drawSectionBar = (title: string) => {
@@ -699,7 +772,12 @@ export async function generateReportPdfFile(
   const totalPages = doc.getNumberOfPages();
   const footerLineY = 276;
   const footerTextY = 279.8;
-  const footerLeft = form.numeroRegistro ? `REGISTRO #${form.numeroRegistro}` : '';
+  const activeVersion = form.viewingVersion ?? form.versionCount ?? 1;
+  const versionSuffix =
+    activeVersion > 1 || form.viewingVersion ? ` · VERSÃO ${activeVersion}` : '';
+  const footerLeft = form.numeroRegistro
+    ? `REGISTRO #${form.numeroRegistro}${versionSuffix}`
+    : '';
 
   for (let page = 1; page <= totalPages; page++) {
     doc.setPage(page);

@@ -1,20 +1,24 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, Edit2, Check, X } from 'lucide-react';
+import { BrushCleaning, Plus, Trash2, Edit2, Check, X } from 'lucide-react';
 import { WorkPermitItem } from '../types/report';
+import { SmartCombobox, type SmartComboboxOption } from './SmartCombobox';
 
 interface WorkPermitListManagerProps {
   items: WorkPermitItem[];
   onChange: (updated: WorkPermitItem[]) => void;
+  issuerOptions?: SmartComboboxOption[];
 }
 
 export const WorkPermitListManager: React.FC<WorkPermitListManagerProps> = ({
   items,
   onChange,
+  issuerOptions = [],
 }) => {
   const [numero, setNumero] = useState('');
   const [local, setLocal] = useState('');
   const [descricao, setDescricao] = useState('');
   const [emissor, setEmissor] = useState('');
+  const [showAddForm, setShowAddForm] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editNumero, setEditNumero] = useState('');
@@ -40,6 +44,22 @@ export const WorkPermitListManager: React.FC<WorkPermitListManagerProps> = ({
     setLocal('');
     setDescricao('');
     setEmissor('');
+    setShowAddForm(false);
+  };
+
+  const hasDraftValues = Boolean(
+    numero.trim() || local.trim() || descricao.trim() || emissor.trim()
+  );
+
+  const handleClearForm = () => {
+    if (hasDraftValues) {
+      setNumero('');
+      setLocal('');
+      setDescricao('');
+      setEmissor('');
+      return;
+    }
+    setShowAddForm(false);
   };
 
   const handleRemove = (id: string) => {
@@ -157,12 +177,13 @@ export const WorkPermitListManager: React.FC<WorkPermitListManagerProps> = ({
                               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                                 Emissor
                               </label>
-                              <input
-                                type="text"
+                              <SmartCombobox
+                                mode="person"
                                 value={editEmissor}
-                                onChange={(e) => setEditEmissor(e.target.value)}
+                                onChange={setEditEmissor}
+                                options={issuerOptions}
                                 placeholder="Emissor"
-                                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                inputClassName="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                               />
                             </div>
                           </div>
@@ -248,76 +269,104 @@ export const WorkPermitListManager: React.FC<WorkPermitListManagerProps> = ({
         </div>
       )}
 
-      <form
-        id="pt-add-form"
-        onSubmit={handleAdd}
-        className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-end gap-2">
-          <div className="w-full sm:w-24 shrink-0">
-            <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
-              Nº da PT
-            </label>
-            <input
-              type="text"
-              value={numero}
-              onChange={(e) => setNumero(e.target.value)}
-              placeholder="Ex: 0142"
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
-          </div>
+      {showAddForm ? (
+        <div className="flex flex-col sm:flex-row sm:items-stretch gap-2">
+          <form
+            id="pt-add-form"
+            onSubmit={handleAdd}
+            className="flex-1 min-w-0 p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+          >
+          <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+            <div className="w-full sm:w-24 shrink-0">
+              <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                Nº da PT
+              </label>
+              <input
+                type="text"
+                value={numero}
+                onChange={(e) => setNumero(e.target.value)}
+                placeholder="Ex: 0142"
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
 
-          <div className="flex-1 min-w-0">
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Local
-            </label>
-            <input
-              type="text"
-              value={local}
-              onChange={(e) => setLocal(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
-          </div>
+            <div className="flex-1 min-w-0">
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Local
+              </label>
+              <input
+                type="text"
+                value={local}
+                onChange={(e) => setLocal(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
 
-          <div className="flex-1 min-w-0">
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Serviço / Descrição
-            </label>
-            <input
-              type="text"
-              value={descricao}
-              onChange={(e) => setDescricao(e.target.value)}
-              maxLength={40}
-              placeholder="Ex. Manutenção, Solda, Elétrica,..."
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
-          </div>
+            <div className="flex-1 min-w-0">
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Serviço / Descrição
+              </label>
+              <input
+                type="text"
+                value={descricao}
+                onChange={(e) => setDescricao(e.target.value)}
+                maxLength={40}
+                placeholder="Ex. Manutenção, Solda, Elétrica,..."
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
 
-          <div className="flex-1 min-w-0">
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Emissor
-            </label>
-            <input
-              type="text"
-              value={emissor}
-              onChange={(e) => setEmissor(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
+            <div className="flex-1 min-w-0">
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Emissor
+              </label>
+              <SmartCombobox
+                mode="person"
+                value={emissor}
+                onChange={setEmissor}
+                options={issuerOptions}
+                placeholder="Digite ou selecione"
+                inputClassName="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
           </div>
+        </form>
+
+        <div className="flex sm:flex-col items-center justify-end sm:justify-start gap-1.5 shrink-0">
+          <button
+            type="submit"
+            form="pt-add-form"
+            disabled={!numero.trim()}
+            title="Concluir e adicionar PT"
+            aria-label="Concluir e adicionar PT"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center w-full sm:w-10 h-10 bg-emerald-800 hover:bg-emerald-900 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-lg transition cursor-pointer shadow-2xs"
+          >
+            <Check className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleClearForm}
+            title={hasDraftValues ? 'Limpar campos' : 'Fechar formulário'}
+            aria-label={hasDraftValues ? 'Limpar campos' : 'Fechar formulário'}
+            className="flex-1 sm:flex-none inline-flex items-center justify-center w-full sm:w-10 h-10 bg-white hover:bg-red-50 text-slate-600 hover:text-red-700 border border-slate-300 hover:border-red-300 rounded-lg transition cursor-pointer"
+          >
+            <BrushCleaning className="w-4 h-4" />
+          </button>
         </div>
-      </form>
-
-      <div className="flex justify-end">
-        <button
-          type="submit"
-          form="pt-add-form"
-          disabled={!numero.trim()}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold rounded-lg transition cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Adicionar PT
-        </button>
       </div>
+      ) : (
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowAddForm(true)}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Registro
+          </button>
+        </div>
+      )}
     </div>
   );
 };

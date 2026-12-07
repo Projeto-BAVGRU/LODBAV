@@ -1,5 +1,6 @@
 import React, { useId, useRef, useState } from 'react';
 import {
+  BrushCleaning,
   Plus,
   Trash2,
   Edit2,
@@ -11,6 +12,7 @@ import {
 import { FleetItem } from '../types/report';
 import { calculateDateRangePeriod, formatDateBR } from '../utils/formatReport';
 import { DatePickerField } from './DatePickerField';
+import { SmartCombobox, type SmartComboboxOption } from './SmartCombobox';
 
 interface FleetListManagerProps {
   title: string;
@@ -27,6 +29,8 @@ interface FleetListManagerProps {
   showObservations?: boolean;
   useDateRange?: boolean;
   formId?: string;
+  fleetOptions?: SmartComboboxOption[];
+  responsibleOptions?: SmartComboboxOption[];
 }
 
 export const FleetListManager: React.FC<FleetListManagerProps> = ({
@@ -44,6 +48,8 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
   showObservations = false,
   useDateRange = false,
   formId,
+  fleetOptions = [],
+  responsibleOptions = [],
 }) => {
   const generatedFormId = useId();
   const resolvedFormId = formId ?? generatedFormId;
@@ -54,6 +60,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
   const [dataFim, setDataFim] = useState('');
   const [descricao, setDescricao] = useState('');
   const [observacoes, setObservacoes] = useState('');
+  const [isExpanded, setIsExpanded] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editPrefixo, setEditPrefixo] = useState('');
@@ -93,31 +100,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
 
   const formatPrefixValue = (raw: string): string => {
     if (!prefixMask) return raw;
-    const upper = raw.toUpperCase();
-    let letters = '';
-    let digits = '';
-    let inDigits = false;
-
-    for (const ch of upper) {
-      if (!inDigits && letters.length < 3 && /[A-Z]/.test(ch)) {
-        letters += ch;
-      } else if (/[0-9]/.test(ch)) {
-        inDigits = true;
-        if (letters.length === 3 && digits.length < 4) {
-          digits += ch;
-        }
-      } else if (ch === '-' && letters.length === 3) {
-        inDigits = true;
-      }
-    }
-
-    if (digits.length > 0) {
-      return `${letters}-${digits}`.slice(0, 8);
-    }
-    if (letters.length === 3 && upper.endsWith('-')) {
-      return `${letters}-`;
-    }
-    return letters;
+    return raw.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
   };
 
   const handleAdd = (e: React.FormEvent) => {
@@ -177,6 +160,34 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
     setMotivo('');
     setDescricao('');
     setObservacoes('');
+    setShowAddForm(false);
+  };
+
+  const canSubmitAdd = useDateRange
+    ? Boolean(prefixo.trim() && dataInicial.trim() && !formPeriod.isInvalid)
+    : Boolean(prefixo.trim() && motivo.trim());
+
+  const hasDraftValues = Boolean(
+    prefixo.trim() ||
+      horaRegistro.trim() ||
+      motivo.trim() ||
+      dataInicial.trim() ||
+      dataFim.trim() ||
+      descricao.trim() ||
+      observacoes.trim()
+  );
+
+  const handleClearForm = () => {
+    if (hasDraftValues) {
+      setPrefixo('');
+      setHoraRegistro('');
+      setMotivo('');
+      setDataInicial('');
+      setDataFim('');
+      setDescricao('');
+      setObservacoes('');
+      return;
+    }
     setShowAddForm(false);
   };
 
@@ -253,20 +264,44 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-semibold text-slate-800">{title}</span>
+      <button
+        type="button"
+        onClick={() => setIsExpanded((prev) => !prev)}
+        aria-expanded={isExpanded}
+        className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border text-left transition cursor-pointer ${
+          isExpanded
+            ? 'bg-emerald-50/70 hover:bg-emerald-50 border-emerald-200'
+            : 'bg-slate-50/80 hover:bg-slate-100/80 border-slate-200'
+        }`}
+      >
         <span
-          className={`inline-flex items-baseline gap-1.5 px-2.5 py-1 rounded-[4px] border ${badgeStyle}`}
+          className={`text-sm font-semibold ${
+            isExpanded ? 'text-emerald-950' : 'text-slate-800'
+          }`}
         >
-          <span className="text-base sm:text-lg font-bold leading-none tabular-nums">
-            {items.length}
-          </span>
-          <span className="text-xs font-semibold">
-            {items.length === 1 ? 'veículo' : 'veículos'}
-          </span>
+          {title}
         </span>
-      </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <span
+            className={`inline-flex items-baseline gap-1.5 px-2.5 py-1 rounded-[4px] border ${badgeStyle}`}
+          >
+            <span className="text-base sm:text-lg font-bold leading-none tabular-nums">
+              {items.length}
+            </span>
+            <span className="text-xs font-semibold">
+              {items.length === 1 ? 'veículo' : 'veículos'}
+            </span>
+          </span>
+          <ChevronDown
+            className={`w-4 h-4 transition-transform duration-200 ${
+              isExpanded ? 'text-emerald-700 rotate-180' : 'text-slate-500'
+            }`}
+          />
+        </div>
+      </button>
 
+      {isExpanded && (
+        <div className="space-y-3">
       {items.length > 0 && (
         <div className="rounded-xl bg-white overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -322,13 +357,15 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
                               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                                 Frota nº
                               </label>
-                              <input
-                                type="text"
+                              <SmartCombobox
+                                mode="fleet"
                                 value={editPrefixo}
-                                maxLength={prefixMask ? 8 : undefined}
-                                onChange={(e) => setEditPrefixo(formatPrefixValue(e.target.value))}
+                                maxLength={prefixMask ? 12 : undefined}
+                                onChange={setEditPrefixo}
+                                transformInput={formatPrefixValue}
+                                options={fleetOptions}
                                 placeholder={prefixMask ? prefixPlaceholder : 'Frota nº'}
-                                className={`w-full px-2.5 py-1.5 text-xs font-mono-report font-semibold border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
+                                inputClassName={`w-full px-2.5 py-1.5 text-xs font-mono-report font-semibold border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
                                   prefixMask ? 'uppercase' : ''
                                 }`}
                               />
@@ -429,21 +466,20 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
                                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                                       {descriptionLabel}
                                     </label>
-                                    <input
-                                      type="text"
+                                    <SmartCombobox
+                                      mode="person"
                                       value={editDescricao}
                                       maxLength={descriptionMaxLength}
-                                      onChange={(e) =>
+                                      onChange={(next) =>
                                         setEditDescricao(
                                           descriptionMaxLength
-                                            ? e.target.value
-                                                .replace(/[\r\n]+/g, '')
-                                                .slice(0, descriptionMaxLength)
-                                            : e.target.value
+                                            ? next.replace(/[\r\n]+/g, '').slice(0, descriptionMaxLength)
+                                            : next
                                         )
                                       }
+                                      options={responsibleOptions}
                                       placeholder={descriptionPlaceholder || descriptionLabel}
-                                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                      inputClassName="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                                     />
                                   </div>
                                 )}
@@ -613,11 +649,12 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
       )}
 
       {showAddForm ? (
-        <form
-          id={resolvedFormId}
-          onSubmit={handleAdd}
-          className="p-3.5 rounded-xl bg-slate-50 border border-slate-200"
-        >
+        <div className="flex flex-col sm:flex-row sm:items-stretch gap-2">
+          <form
+            id={resolvedFormId}
+            onSubmit={handleAdd}
+            className="flex-1 min-w-0 p-3.5 rounded-xl bg-slate-50 border border-slate-200"
+          >
           <div className="flex flex-col sm:flex-row sm:flex-wrap lg:flex-nowrap sm:items-start gap-2">
             <div
               className={
@@ -631,15 +668,17 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
               <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
                 Frota nº
               </label>
-              <input
-                type="text"
+              <SmartCombobox
+                mode="fleet"
                 value={prefixo}
-                maxLength={prefixMask ? 8 : undefined}
-                onChange={(e) => setPrefixo(formatPrefixValue(e.target.value))}
+                maxLength={prefixMask ? 12 : undefined}
+                onChange={setPrefixo}
+                transformInput={formatPrefixValue}
+                options={fleetOptions}
                 placeholder={prefixPlaceholder}
-                className={`px-3 py-2 text-sm font-mono-report font-semibold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
+                inputClassName={`px-3 py-2 text-sm font-mono-report font-semibold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
                   prefixMask
-                    ? 'h-[38px] w-[100px] uppercase placeholder:normal-case'
+                    ? 'h-[38px] w-[112px] uppercase placeholder:normal-case'
                     : 'w-full'
                 }`}
               />
@@ -719,37 +758,24 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
             )}
 
             {showObservations && (
-              <div
-                className={
-                  descriptionMaxLength
-                    ? 'w-[126px] max-w-full shrink-0'
-                    : 'flex-1 min-w-0'
-                }
-              >
+              <div className="w-full sm:w-44 shrink-0">
                 <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
                   {descriptionLabel}
                 </label>
-                <textarea
-                  rows={
-                    descriptionMaxLength ? 1 : Math.max(1, descricao.split('\n').length)
-                  }
+                <SmartCombobox
+                  mode="person"
                   value={descricao}
                   maxLength={descriptionMaxLength}
-                  onChange={(e) =>
+                  onChange={(next) =>
                     setDescricao(
                       descriptionMaxLength
-                        ? e.target.value
-                            .replace(/[\r\n]+/g, '')
-                            .slice(0, descriptionMaxLength)
-                        : e.target.value
+                        ? next.replace(/[\r\n]+/g, '').slice(0, descriptionMaxLength)
+                        : next
                     )
                   }
-                  placeholder={descriptionPlaceholder || undefined}
-                  className={`block w-full min-h-[38px] py-2 text-sm leading-5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none ${
-                    descriptionMaxLength
-                      ? 'px-2.5 overflow-hidden whitespace-nowrap'
-                      : 'px-3 [field-sizing:content]'
-                  }`}
+                  options={responsibleOptions}
+                  placeholder={descriptionPlaceholder || 'Digite ou selecione'}
+                  inputClassName="block w-full h-[38px] px-2.5 py-2 text-sm leading-5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
             )}
@@ -849,48 +875,32 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
               </div>
             )}
 
-            <div className="w-full sm:w-auto shrink-0">
-              <span
-                className="hidden sm:block text-xs font-semibold mb-1 select-none invisible"
-                aria-hidden="true"
-              >
-                &nbsp;
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="submit"
-                  disabled={
-                    useDateRange
-                      ? !prefixo.trim() || !dataInicial.trim() || formPeriod.isInvalid
-                      : !prefixo.trim() || !motivo.trim()
-                  }
-                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition cursor-pointer whitespace-nowrap"
-                >
-                  <Plus className="w-4 h-4" />
-                  Incluir
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAddForm(false);
-                    setPrefixo('');
-                    setHoraRegistro('');
-                    setMotivo('');
-                    setDataInicial('');
-                    setDataFim('');
-                    setDescricao('');
-                    setObservacoes('');
-                  }}
-                  aria-label="Fechar formulário"
-                  title="Fechar"
-                  className="h-[38px] w-[38px] inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
             </div>
+          </form>
+
+          <div className="flex sm:flex-col items-center justify-end sm:justify-start gap-1.5 shrink-0">
+            <button
+              type="submit"
+              form={resolvedFormId}
+              disabled={!canSubmitAdd}
+              title="Concluir e incluir frota"
+              aria-label="Concluir e incluir frota"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center w-full sm:w-10 h-10 bg-emerald-800 hover:bg-emerald-900 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-lg transition cursor-pointer shadow-2xs"
+            >
+              <Check className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleClearForm}
+              title={hasDraftValues ? 'Limpar campos' : 'Fechar formulário'}
+              aria-label={hasDraftValues ? 'Limpar campos' : 'Fechar formulário'}
+              className="flex-1 sm:flex-none inline-flex items-center justify-center w-full sm:w-10 h-10 bg-white hover:bg-red-50 text-slate-600 hover:text-red-700 border border-slate-300 hover:border-red-300 rounded-lg transition cursor-pointer"
+            >
+              <BrushCleaning className="w-4 h-4" />
+            </button>
           </div>
-        </form>
+        </div>
       ) : (
         <div>
           <button
@@ -899,8 +909,10 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
             className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold transition cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            Adicionar
+            Registro
           </button>
+        </div>
+      )}
         </div>
       )}
     </div>

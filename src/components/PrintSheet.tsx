@@ -43,6 +43,9 @@ export const PrintSheet: React.FC<PrintSheetProps> = ({ form }) => {
           {form.numeroRegistro ? (
             <p className="text-[9.5px] font-semibold uppercase tracking-wider text-emerald-900">
               Registro #{form.numeroRegistro}
+              {(form.viewingVersion ?? form.versionCount ?? 1) > 1 || form.viewingVersion
+                ? ` · Versão ${form.viewingVersion ?? form.versionCount ?? 1}`
+                : ''}
             </p>
           ) : (
             <span />

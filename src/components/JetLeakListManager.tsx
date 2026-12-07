@@ -1,29 +1,19 @@
 import React, { useRef, useState } from 'react';
-import { Plus, Trash2, Edit2, Check, X, ChevronDown, Clock } from 'lucide-react';
+import { BrushCleaning, Plus, Trash2, Edit2, Check, X, ChevronDown, Clock } from 'lucide-react';
 import { JetLeakItem } from '../types/report';
 import { getJetLeakLocationDetailLabel } from '../utils/formatReport';
+import { SmartCombobox, type SmartComboboxOption } from './SmartCombobox';
 
 interface JetLeakListManagerProps {
   items: JetLeakItem[];
   onChange: (updated: JetLeakItem[]) => void;
+  fleetOptions?: SmartComboboxOption[];
+  islandOptions?: SmartComboboxOption[];
+  collaboratorOptions?: SmartComboboxOption[];
 }
 
-function formatFleetCodeMask(raw: string): string {
-  const upper = raw.toUpperCase();
-  let letters = '';
-  let digits = '';
-  for (const ch of upper) {
-    if (letters.length < 3) {
-      if (/[A-Z]/.test(ch)) {
-        letters += ch;
-      }
-    } else if (digits.length < 4) {
-      if (/[0-9]/.test(ch)) {
-        digits += ch;
-      }
-    }
-  }
-  return digits.length > 0 ? `${letters}-${digits}` : letters;
+function normalizeFleetFreeText(raw: string): string {
+  return raw.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
 }
 
 function parseMantasCount(raw: string): { usouMantas: boolean; qtdMantas: string } {
@@ -38,6 +28,9 @@ function parseMantasCount(raw: string): { usouMantas: boolean; qtdMantas: string
 export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
   items,
   onChange,
+  fleetOptions = [],
+  islandOptions = [],
+  collaboratorOptions = [],
 }) => {
   const [local, setLocal] = useState('Ilha');
   const [detalheLocal, setDetalheLocal] = useState('');
@@ -47,6 +40,7 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
   const [horaFato, setHoraFato] = useState('');
   const [showObservacoes, setShowObservacoes] = useState(false);
   const [observacoes, setObservacoes] = useState('');
+  const [showAddForm, setShowAddForm] = useState(false);
 
   const timeInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -97,6 +91,33 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
     setHoraFato('');
     setShowObservacoes(false);
     setObservacoes('');
+    setShowAddForm(false);
+  };
+
+  const hasDraftValues = Boolean(
+    local !== 'Ilha' ||
+      detalheLocal.trim() ||
+      frota.trim() ||
+      operador.trim() ||
+      qtdMantas.trim() ||
+      horaFato.trim() ||
+      showObservacoes ||
+      observacoes.trim()
+  );
+
+  const handleClearForm = () => {
+    if (hasDraftValues) {
+      setLocal('Ilha');
+      setDetalheLocal('');
+      setFrota('');
+      setOperador('');
+      setQtdMantas('');
+      setHoraFato('');
+      setShowObservacoes(false);
+      setObservacoes('');
+      return;
+    }
+    setShowAddForm(false);
   };
 
   const handleRemove = (id: string) => {
@@ -199,29 +220,41 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
                               <label className="block text-[11px] font-semibold text-slate-600 mb-1 truncate">
                                 {getJetLeakLocationDetailLabel(editLocal)}
                               </label>
-                              <input
-                                type="text"
-                                maxLength={8}
-                                value={editDetalheLocal}
-                                onChange={(e) => setEditDetalheLocal(e.target.value)}
-                                placeholder={getJetLeakLocationDetailLabel(editLocal)}
-                                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                              />
+                              {editLocal === 'Ilha' ? (
+                                <SmartCombobox
+                                  mode="island"
+                                  maxLength={12}
+                                  value={editDetalheLocal}
+                                  onChange={setEditDetalheLocal}
+                                  options={islandOptions}
+                                  placeholder="Ex.: 01"
+                                  inputClassName="w-full px-2.5 py-1.5 text-xs font-mono-report border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                />
+                              ) : (
+                                <input
+                                  type="text"
+                                  maxLength={24}
+                                  value={editDetalheLocal}
+                                  onChange={(e) => setEditDetalheLocal(e.target.value)}
+                                  placeholder={getJetLeakLocationDetailLabel(editLocal)}
+                                  className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                />
+                              )}
                             </div>
 
                             <div className="min-w-0">
                               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                                 Frota
                               </label>
-                              <input
-                                type="text"
-                                maxLength={8}
+                              <SmartCombobox
+                                mode="fleet"
+                                maxLength={12}
                                 value={editFrota}
-                                onChange={(e) =>
-                                  setEditFrota(formatFleetCodeMask(e.target.value))
-                                }
-                                placeholder="SRV-2122"
-                                className="w-full px-2.5 py-1.5 text-xs font-mono-report uppercase border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                onChange={setEditFrota}
+                                transformInput={normalizeFleetFreeText}
+                                options={fleetOptions}
+                                placeholder="SRV-2125"
+                                inputClassName="w-full px-2.5 py-1.5 text-xs font-mono-report uppercase border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                               />
                             </div>
 
@@ -229,13 +262,14 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
                               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                                 Operador
                               </label>
-                              <input
-                                type="text"
-                                maxLength={15}
+                              <SmartCombobox
+                                mode="person"
+                                maxLength={40}
                                 value={editOperador}
-                                onChange={(e) => setEditOperador(e.target.value)}
+                                onChange={setEditOperador}
+                                options={collaboratorOptions}
                                 placeholder="Operador"
-                                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                inputClassName="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                               />
                             </div>
 
@@ -388,11 +422,13 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
         </div>
       )}
 
-      <form
-        id="jet-leak-add-form"
-        onSubmit={handleAdd}
-        className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
-      >
+      {showAddForm ? (
+        <div className="flex flex-col sm:flex-row sm:items-stretch gap-2">
+          <form
+            id="jet-leak-add-form"
+            onSubmit={handleAdd}
+            className="flex-1 min-w-0 p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+          >
         <div className="flex flex-col sm:flex-row sm:flex-wrap lg:flex-nowrap sm:items-end gap-2">
           <div className="w-full sm:w-auto shrink-0">
             <label
@@ -420,39 +456,55 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
             <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
               {getJetLeakLocationDetailLabel(local)}
             </label>
-            <input
-              type="text"
-              maxLength={8}
-              value={detalheLocal}
-              onChange={(e) => setDetalheLocal(e.target.value)}
-              className="w-full sm:w-[10.5ch] px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
+            {local === 'Ilha' ? (
+              <SmartCombobox
+                mode="island"
+                maxLength={12}
+                value={detalheLocal}
+                onChange={setDetalheLocal}
+                options={islandOptions}
+                placeholder="01"
+                inputClassName="w-full sm:w-[10.5ch] px-2.5 py-2 text-sm font-mono-report bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            ) : (
+              <input
+                type="text"
+                maxLength={24}
+                value={detalheLocal}
+                onChange={(e) => setDetalheLocal(e.target.value)}
+                className="w-full sm:w-[10.5ch] px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            )}
           </div>
 
           <div className="w-full sm:w-auto shrink-0">
             <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
               Frota
             </label>
-            <input
-              type="text"
+            <SmartCombobox
+              mode="fleet"
+              maxLength={12}
               value={frota}
-              maxLength={8}
-              placeholder="SRV-2122"
-              onChange={(e) => setFrota(formatFleetCodeMask(e.target.value))}
-              className="w-full sm:w-[11ch] px-2.5 py-2 text-sm font-mono-report uppercase bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              onChange={setFrota}
+              transformInput={normalizeFleetFreeText}
+              options={fleetOptions}
+              placeholder="SRV-2125"
+              inputClassName="w-full sm:w-[11.5ch] px-2.5 py-2 text-sm font-mono-report uppercase bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
 
-          <div className="w-full sm:w-auto lg:flex-1 lg:min-w-[11ch] lg:max-w-[18ch]">
+          <div className="w-full sm:w-auto lg:flex-1 lg:min-w-[11ch] lg:max-w-[22ch]">
             <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
               Operador
             </label>
-            <input
-              type="text"
-              maxLength={15}
+            <SmartCombobox
+              mode="person"
+              maxLength={40}
               value={operador}
-              onChange={(e) => setOperador(e.target.value)}
-              className="w-full sm:w-[17.5ch] lg:w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              onChange={setOperador}
+              options={collaboratorOptions}
+              placeholder="Operador"
+              inputClassName="w-full sm:w-[18ch] lg:w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
 
@@ -475,53 +527,54 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
             <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
               Hr. Fato
             </label>
-            <div className="relative inline-flex items-center w-full sm:w-auto">
+            <div className="flex items-center gap-2">
+              <div className="relative inline-flex items-center flex-1 sm:flex-none">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const input = timeInputRef.current;
+                    if (!input) return;
+                    input.focus();
+                    try {
+                      input.showPicker?.();
+                    } catch {
+                      // Fallback to standard focus when showPicker is unavailable
+                    }
+                  }}
+                  aria-label="Selecionar hora do fato"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-emerald-700 hover:text-emerald-900 cursor-pointer transition"
+                >
+                  <Clock className="w-4 h-4" />
+                </button>
+                <input
+                  ref={timeInputRef}
+                  type="time"
+                  value={horaFato}
+                  onChange={(e) => setHoraFato(e.target.value)}
+                  className="w-full sm:w-auto pl-2.5 pr-8 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 [&::-webkit-calendar-picker-indicator]:hidden"
+                />
+              </div>
+
               <button
                 type="button"
+                aria-pressed={showObservacoes}
+                title="Observações"
                 onClick={() => {
-                  const input = timeInputRef.current;
-                  if (!input) return;
-                  input.focus();
-                  try {
-                    input.showPicker?.();
-                  } catch {
-                    // Fallback to standard focus when showPicker is unavailable
+                  const next = !showObservacoes;
+                  setShowObservacoes(next);
+                  if (!next) {
+                    setObservacoes('');
                   }
                 }}
-                aria-label="Selecionar hora do fato"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-emerald-700 hover:text-emerald-900 cursor-pointer transition"
+                className={`shrink-0 inline-flex items-center justify-center px-3 py-2 rounded-lg border text-sm font-medium transition cursor-pointer whitespace-nowrap ${
+                  showObservacoes
+                    ? 'bg-emerald-700 border-emerald-700 text-white hover:bg-emerald-800'
+                    : 'bg-white border-slate-300 text-slate-700 hover:border-emerald-500'
+                }`}
               >
-                <Clock className="w-4 h-4" />
+                OBS.
               </button>
-              <input
-                ref={timeInputRef}
-                type="time"
-                value={horaFato}
-                onChange={(e) => setHoraFato(e.target.value)}
-                className="w-full sm:w-auto pl-2.5 pr-8 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 [&::-webkit-calendar-picker-indicator]:hidden"
-              />
             </div>
-          </div>
-
-          <div className="w-full sm:w-auto shrink-0">
-            <button
-              type="button"
-              aria-pressed={showObservacoes}
-              onClick={() => {
-                const next = !showObservacoes;
-                setShowObservacoes(next);
-                if (!next) {
-                  setObservacoes('');
-                }
-              }}
-              className={`w-full sm:w-auto inline-flex items-center justify-center px-3 py-2 rounded-lg border text-sm font-medium transition cursor-pointer whitespace-nowrap ${
-                showObservacoes
-                  ? 'bg-emerald-700 border-emerald-700 text-white hover:bg-emerald-800'
-                  : 'bg-white border-slate-300 text-slate-700 hover:border-emerald-500'
-              }`}
-            >
-              Observações
-            </button>
           </div>
         </div>
 
@@ -536,19 +589,43 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
             />
           </div>
         )}
-      </form>
+        </form>
 
-      <div className="flex justify-end">
-        <button
-          type="submit"
-          form="jet-leak-add-form"
-          disabled={!canAdd}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold rounded-lg transition cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Adicionar registro
-        </button>
+        <div className="flex sm:flex-col items-center justify-end sm:justify-start gap-1.5 shrink-0">
+          <button
+            type="submit"
+            form="jet-leak-add-form"
+            disabled={!canAdd}
+            title="Concluir e adicionar registro"
+            aria-label="Concluir e adicionar registro"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center w-full sm:w-10 h-10 bg-emerald-800 hover:bg-emerald-900 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-lg transition cursor-pointer shadow-2xs"
+          >
+            <Check className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleClearForm}
+            title={hasDraftValues ? 'Limpar campos' : 'Fechar formulário'}
+            aria-label={hasDraftValues ? 'Limpar campos' : 'Fechar formulário'}
+            className="flex-1 sm:flex-none inline-flex items-center justify-center w-full sm:w-10 h-10 bg-white hover:bg-red-50 text-slate-600 hover:text-red-700 border border-slate-300 hover:border-red-300 rounded-lg transition cursor-pointer"
+          >
+            <BrushCleaning className="w-4 h-4" />
+          </button>
+        </div>
       </div>
+      ) : (
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowAddForm(true)}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Registro
+          </button>
+        </div>
+      )}
     </div>
   );
 };

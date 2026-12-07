@@ -12,6 +12,7 @@ import {
   formatDateBR,
   parseShiftPeriod,
 } from '../utils/formatReport';
+import { buildVersionStampInfo } from '../utils/reportMapper';
 
 interface ReportSheetBodyProps {
   form: ShiftReportForm;
@@ -49,6 +50,7 @@ export const ReportSheetBody: React.FC<ReportSheetBodyProps> = ({ form }) => {
   const frotasLiberadas = form.frotasLiberadas;
 
   const ocorrenciasExtra = form.observacoesExtra.trim();
+  const versionStamp = buildVersionStampInfo(form);
 
   const renderFleetSubTable = (
     title: string,
@@ -244,6 +246,29 @@ export const ReportSheetBody: React.FC<ReportSheetBodyProps> = ({ form }) => {
           </div>
         </div>
       </div>
+
+      {/* Selo oficial de versão e última reedição (quando aplicável) */}
+      {versionStamp && (
+        <div
+          className={`px-2.5 py-1.5 border-y text-[9.5px] leading-[13px] break-inside-avoid ${
+            versionStamp.tone === 'deleted'
+              ? 'bg-red-50/80 border-red-200 text-red-950'
+              : versionStamp.tone === 'edited'
+                ? 'bg-amber-50/80 border-amber-200 text-amber-950'
+                : 'bg-slate-100/80 border-slate-300 text-slate-900'
+          }`}
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+            <span className="font-bold tracking-wide">{versionStamp.title}</span>
+            <span className="text-[9px] font-medium opacity-90">{versionStamp.detail}</span>
+          </div>
+          {versionStamp.reason && (
+            <div className="mt-0.5 text-[9px] opacity-90 break-words">
+              <span className="font-semibold">Motivo:</span> {versionStamp.reason}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Efetivo / Ausências */}
       <section className="break-inside-avoid">

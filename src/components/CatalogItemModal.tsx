@@ -1,0 +1,512 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Camera,
+  Check,
+  Eye,
+  EyeOff,
+  Loader2,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type {
+  CatalogCollaborator,
+  CatalogEntityKey,
+  CatalogFleet,
+  CatalogIsland,
+  CatalogMember,
+} from '../types/report';
+import { PersonAvatar } from './PersonAvatar';
+import { uploadCatalogAvatar } from '../utils/avatarImage';
+
+export type AnyCatalogItem =
+  | CatalogMember
+  | CatalogCollaborator
+  | CatalogFleet
+  | CatalogIsland;
+
+interface CatalogItemModalProps {
+  isOpen: boolean;
+  entity: CatalogEntityKey;
+  editingItem: AnyCatalogItem | null;
+  authToken: string;
+  isGuest?: boolean;
+  onGuestSave?: (payload: Record<string, unknown>, editingId: string | null) => void;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}
+
+const ENTITY_SINGULAR: Record<CatalogEntityKey, string> = {
+  supervisors: 'Supervisor',
+  lts: 'Líder de Turno (LT)',
+  collaborators: 'Colaborador',
+  fleets: 'Frota',
+  islands: 'Ilha',
+};
+
+export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
+  isOpen,
+  entity,
+  editingItem,
+  authToken,
+  isGuest = false,
+  onGuestSave,
+  onClose,
+  onSaved,
+}) => {
+  const isPerson =
+    entity === 'supervisors' || entity === 'lts' || entity === 'collaborators';
+  const isMember = entity === 'supervisors' || entity === 'lts';
+  const isEditing = Boolean(editingItem);
+
+  const [nome, setNome] = useState('');
+  const [funcao, setFuncao] = useState('');
+  const [pin, setPin] = useState('');
+  const [showPin, setShowPin] = useState(false);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+
+  const [codigo, setCodigo] = useState('');
+  const [categoria, setCategoria] = useState('');
+
+  const [numero, setNumero] = useState('');
+  const [descricao, setDescricao] = useState('');
+
+  const [ativo, setAtivo] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setErrorMsg(null);
+    setPin('');
+    setShowPin(false);
+
+    if (!editingItem) {
+      setNome('');
+      setFuncao('');
+      setAvatarUrl(null);
+      setCodigo('');
+      setCategoria('');
+      setNumero('');
+      setDescricao('');
+      setAtivo(true);
+      return;
+    }
+
+    setAtivo(Boolean(editingItem.ativo));
+
+    if (entity === 'supervisors' || entity === 'lts') {
+      const m = editingItem as CatalogMember;
+      setNome(m.nome);
+      setAvatarUrl(m.avatarUrl ?? null);
+    } else if (entity === 'collaborators') {
+      const c = editingItem as CatalogCollaborator;
+      setNome(c.nome);
+      setFuncao(c.funcao ?? '');
+      setAvatarUrl(c.avatarUrl ?? null);
+    } else if (entity === 'fleets') {
+      const f = editingItem as CatalogFleet;
+      setCodigo(f.codigo);
+      setCategoria(f.categoria ?? '');
+    } else {
+      const i = editingItem as CatalogIsland;
+      setNumero(i.numero);
+      setDescricao(i.descricao ?? '');
+    }
+  }, [isOpen, entity, editingItem]);
+
+  if (!isOpen) return null;
+
+  const handleAvatarFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setUploadingAvatar(true);
+    setErrorMsg(null);
+    try {
+      const url = await uploadCatalogAvatar(file, authToken);
+      setAvatarUrl(url);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Falha ao enviar a foto de avatar.'
+      );
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+
+    let payload: Record<string, unknown> = { ativo };
+
+    if (isMember) {
+      if (nome.trim().length < 2) {
+        setErrorMsg('Informe um nome válido.');
+        return;
+      }
+      if (!isEditing && !/^\d{4}$/.test(pin)) {
+        setErrorMsg('Defina um PIN inicial de 4 dígitos numéricos.');
+        return;
+      }
+      if (isEditing && pin && !/^\d{4}$/.test(pin)) {
+        setErrorMsg('O novo PIN deve conter exatamente 4 dígitos.');
+        return;
+      }
+      payload = {
+        nome: nome.trim(),
+        avatarUrl,
+        ativo,
+        ...(pin ? { pin } : {}),
+      };
+    } else if (entity === 'collaborators') {
+      if (nome.trim().length < 2) {
+        setErrorMsg('Informe o nome do colaborador.');
+        return;
+      }
+      payload = {
+        nome: nome.trim(),
+        funcao: funcao.trim(),
+        avatarUrl,
+        ativo,
+      };
+    } else if (entity === 'fleets') {
+      if (!codigo.trim()) {
+        setErrorMsg('Informe o código da frota (ex.: SRV-2125).');
+        return;
+      }
+      payload = {
+        codigo: codigo.trim().toUpperCase(),
+        categoria: categoria.trim(),
+        ativo,
+      };
+    } else {
+      if (!numero.trim()) {
+        setErrorMsg('Informe o número da ilha (ex.: 01).');
+        return;
+      }
+      payload = {
+        numero: numero.trim().toUpperCase(),
+        descricao: descricao.trim(),
+        ativo,
+      };
+    }
+
+    if (isGuest && onGuestSave) {
+      onGuestSave(payload, editingItem ? editingItem.id : null);
+      onSaved(
+        isEditing
+          ? `${ENTITY_SINGULAR[entity]} atualizado (modo convidado).`
+          : `${ENTITY_SINGULAR[entity]} cadastrado (modo convidado).`
+      );
+      onClose();
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const endpoint = isEditing
+        ? `/api/catalog/${entity}/${encodeURIComponent(editingItem!.id)}`
+        : `/api/catalog/${entity}`;
+      const response = await fetch(endpoint, {
+        method: isEditing ? 'PUT' : 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) {
+        setErrorMsg(data.error || 'Não foi possível salvar o cadastro.');
+        return;
+      }
+
+      onSaved(
+        isEditing
+          ? `${ENTITY_SINGULAR[entity]} atualizado com sucesso.`
+          : `${ENTITY_SINGULAR[entity]} cadastrado com sucesso.`
+      );
+      onClose();
+    } catch {
+      setErrorMsg('Falha de rede ao salvar no servidor.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${isEditing ? 'Editar' : 'Novo'} ${ENTITY_SINGULAR[entity]}`}
+      className="fixed inset-0 z-50 bg-slate-950/55 flex items-center justify-center p-4 no-print"
+    >
+      <div className="bg-white w-full max-w-md rounded-xl border border-slate-200 shadow-2xl overflow-hidden">
+        <div className="px-5 py-3.5 bg-emerald-900 text-white flex items-center justify-between">
+          <h2 className="text-sm font-bold tracking-tight">
+            {isEditing ? `Editar ${ENTITY_SINGULAR[entity]}` : `Novo ${ENTITY_SINGULAR[entity]}`}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar"
+            className="p-1 rounded text-emerald-200 hover:text-white hover:bg-emerald-800 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={(e) => void handleSubmit(e)} className="p-5 space-y-4">
+          {isPerson && (
+            <div className="flex items-center gap-4 pb-3 border-b border-slate-200">
+              <PersonAvatar
+                name={nome || ENTITY_SINGULAR[entity]}
+                avatarUrl={avatarUrl}
+                size="lg"
+              />
+              <div className="space-y-1.5 flex-1 min-w-0">
+                <div className="text-xs font-semibold text-slate-700">
+                  Foto de Avatar (opcional)
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Sem foto, as iniciais são geradas automaticamente.
+                </p>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => void handleAvatarFile(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingAvatar || isGuest}
+                    onClick={() => fileInputRef.current?.click()}
+                    title={
+                      isGuest
+                        ? 'Upload de foto disponível após conectar o Supabase'
+                        : 'Enviar foto'
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {uploadingAvatar ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Camera className="w-3.5 h-3.5" />
+                    )}
+                    {isGuest
+                      ? 'Iniciais automáticas (Convidado)'
+                      : uploadingAvatar
+                        ? 'Enviando...'
+                        : avatarUrl
+                          ? 'Trocar foto'
+                          : 'Enviar foto'}
+                  </button>
+                  {avatarUrl && (
+                    <button
+                      type="button"
+                      disabled={uploadingAvatar}
+                      onClick={() => setAvatarUrl(null)}
+                      className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-slate-600 hover:text-red-700 hover:bg-red-50 rounded-md transition cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Remover
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {isPerson && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Nome <span className="text-red-600">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                autoFocus
+                maxLength={120}
+                value={nome}
+                onChange={(e) => setNome(e.target.value)}
+                placeholder={
+                  entity === 'collaborators'
+                    ? 'Ex.: Anderson Lima'
+                    : 'Ex.: Carlos Silva'
+                }
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+              />
+            </div>
+          )}
+
+          {isMember && (
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-semibold text-slate-700">
+                  {isEditing ? 'Redefinir PIN (4 dígitos — opcional)' : 'PIN de acesso (4 dígitos)'}{' '}
+                  {!isEditing && <span className="text-red-600">*</span>}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowPin((prev) => !prev)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-emerald-800 cursor-pointer"
+                >
+                  {showPin ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                  {showPin ? 'Ocultar' : 'Mostrar'}
+                </button>
+              </div>
+              <input
+                type={showPin ? 'text' : 'password'}
+                inputMode="numeric"
+                maxLength={4}
+                required={!isEditing}
+                value={pin}
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder={isEditing ? 'Deixe em branco para manter o atual' : 'Ex.: 2580'}
+                className="w-full px-3 py-2 text-sm font-mono-report tracking-widest bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+              />
+            </div>
+          )}
+
+          {entity === 'collaborators' && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Função / Setor (opcional)
+              </label>
+              <input
+                type="text"
+                maxLength={80}
+                value={funcao}
+                onChange={(e) => setFuncao(e.target.value)}
+                placeholder="Ex.: Operador de Abastecimento"
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+              />
+            </div>
+          )}
+
+          {entity === 'fleets' && (
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Código da Frota <span className="text-red-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  maxLength={32}
+                  value={codigo}
+                  onChange={(e) => setCodigo(e.target.value.toUpperCase())}
+                  placeholder="Ex.: SRV-2125 ou CTA-1517"
+                  className="w-full px-3 py-2 text-sm font-mono-report uppercase bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Prefixo e número são indexados automaticamente para busca rápida (ex.: digitar 2125 sugere SRV-2125).
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Categoria / Tipo (opcional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={categoria}
+                  onChange={(e) => setCategoria(e.target.value)}
+                  placeholder="Ex.: Servidor, CTA, Apoio"
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                />
+              </div>
+            </>
+          )}
+
+          {entity === 'islands' && (
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Número da Ilha <span className="text-red-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  maxLength={20}
+                  value={numero}
+                  onChange={(e) => setNumero(e.target.value.toUpperCase())}
+                  placeholder="Ex.: 01, 02, 10"
+                  className="w-full px-3 py-2 text-sm font-mono-report uppercase bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Zeros à esquerda são preservados (ex.: 01, 02, 03).
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Descrição / Setor (opcional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={descricao}
+                  onChange={(e) => setDescricao(e.target.value)}
+                  placeholder="Ex.: Pátio Principal"
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                />
+              </div>
+            </>
+          )}
+
+          <label className="flex items-center gap-2 pt-1 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={ativo}
+              onChange={(e) => setAtivo(e.target.checked)}
+              className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-700 cursor-pointer"
+            />
+            <span className="text-xs font-medium text-slate-700">
+              Cadastro ativo (visível nas sugestões automáticas)
+            </span>
+          </label>
+
+          {errorMsg && (
+            <div className="flex items-start gap-2 p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs font-medium text-red-700">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={saving || uploadingAvatar}
+              className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={saving || uploadingAvatar}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 rounded-lg transition cursor-pointer"
+            >
+              {saving ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Check className="w-3.5 h-3.5" />
+              )}
+              Concluir
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
