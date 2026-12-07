@@ -206,15 +206,16 @@ export const ReportAuditModal: React.FC<ReportAuditModalProps> = ({
               const changes = Array.isArray(rev.changed_fields) ? rev.changed_fields : [];
 
               return (
-                <div key={rev.id} className="px-5 py-4 hover:bg-slate-50/70 transition">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="flex items-start gap-3 min-w-0">
+                <div key={rev.id} className="px-5 py-4 hover:bg-slate-50/70 transition space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-stretch h-12 pr-3 rounded-lg bg-slate-50 border border-slate-200 overflow-hidden gap-3 min-w-0 flex-1">
                       <PersonAvatar
                         name={rev.actor_name || 'Sistema'}
-                        size="sm"
-                        className="mt-0.5"
+                        size="full"
+                        shape="square"
+                        className="h-full w-12"
                       />
-                      <div className="min-w-0 space-y-1">
+                      <div className="min-w-0 flex flex-col justify-center space-y-0.5">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
                           <span className={`font-bold ${meta.textClass}`}>
                             {meta.label}
@@ -229,7 +230,7 @@ export const ReportAuditModal: React.FC<ReportAuditModalProps> = ({
                           </span>
                         </div>
 
-                        <div className="text-xs text-slate-700">
+                        <div className="text-xs text-slate-700 truncate">
                           Responsável:{' '}
                           <strong className="text-slate-900">
                             {rev.actor_name || 'Não identificado'}
@@ -238,31 +239,6 @@ export const ReportAuditModal: React.FC<ReportAuditModalProps> = ({
                             ({rev.actor_role === 'supervisor' ? 'Supervisor' : 'LT'})
                           </span>
                         </div>
-
-                        {rev.reason && (
-                          <div
-                            className={`mt-1.5 px-3 py-1.5 text-xs text-slate-800 border rounded-md ${meta.borderClass}`}
-                          >
-                            <span className="font-semibold text-slate-900">Motivo: </span>
-                            {rev.reason}
-                          </div>
-                        )}
-
-                        {changes.length > 0 && (
-                          <div className="mt-2 pt-2 border-t border-slate-100">
-                            <div className="text-[11px] font-semibold text-slate-500 mb-1">
-                              Campos alterados nesta reedição:
-                            </div>
-                            <ul className="space-y-0.5 text-xs text-slate-700">
-                              {changes.map((c, idx) => (
-                                <li key={`${rev.id}-${c.field}-${idx}`}>
-                                  <span className="font-semibold text-slate-900">{c.label}:</span>{' '}
-                                  <span className="text-slate-600">{c.summary}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
                       </div>
                     </div>
 
@@ -295,6 +271,35 @@ export const ReportAuditModal: React.FC<ReportAuditModalProps> = ({
                       </button>
                     </div>
                   </div>
+
+                  {(rev.reason || changes.length > 0) && (
+                    <div className="min-w-0 space-y-2">
+                      {rev.reason && (
+                        <div
+                          className={`px-3 py-1.5 text-xs text-slate-800 border rounded-md ${meta.borderClass}`}
+                        >
+                          <span className="font-semibold text-slate-900">Motivo: </span>
+                          {rev.reason}
+                        </div>
+                      )}
+
+                      {changes.length > 0 && (
+                        <div className="pt-2 border-t border-slate-100">
+                          <div className="text-[11px] font-semibold text-slate-500 mb-1">
+                            Campos alterados nesta reedição:
+                          </div>
+                          <ul className="space-y-0.5 text-xs text-slate-700">
+                            {changes.map((c, idx) => (
+                              <li key={`${rev.id}-${c.field}-${idx}`}>
+                                <span className="font-semibold text-slate-900">{c.label}:</span>{' '}
+                                <span className="text-slate-600">{c.summary}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })

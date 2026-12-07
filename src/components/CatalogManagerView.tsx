@@ -714,15 +714,17 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                       const m = item as CatalogMember;
                       return (
                         <>
-                          <td className="py-1.5 px-3 border-r border-slate-200/70">
-                            <div className="flex items-center gap-2.5 min-w-0">
+                          <td className="p-0 pr-3 h-10 border-r border-slate-200/70">
+                            <div className="flex items-stretch h-10 gap-2.5 min-w-0">
                               <PersonAvatar
                                 name={m.nome}
                                 avatarUrl={m.avatarUrl}
-                                size="sm"
+                                size="md"
+                                shape="square"
+                                className="h-full w-10"
                               />
                               <span
-                                className={`font-medium truncate ${
+                                className={`flex items-center font-medium truncate ${
                                   m.ativo ? 'text-slate-900' : 'text-slate-400 line-through'
                                 }`}
                               >
@@ -744,15 +746,17 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                       const c = item as CatalogCollaborator;
                       return (
                         <>
-                          <td className="py-1.5 px-3 border-r border-slate-200/70">
-                            <div className="flex items-center gap-2.5 min-w-0">
+                          <td className="p-0 pr-3 h-10 border-r border-slate-200/70">
+                            <div className="flex items-stretch h-10 gap-2.5 min-w-0">
                               <PersonAvatar
                                 name={c.nome}
                                 avatarUrl={c.avatarUrl}
-                                size="sm"
+                                size="md"
+                                shape="square"
+                                className="h-full w-10"
                               />
                               <span
-                                className={`font-medium truncate ${
+                                className={`flex items-center font-medium truncate ${
                                   c.ativo ? 'text-slate-900' : 'text-slate-400 line-through'
                                 }`}
                               >

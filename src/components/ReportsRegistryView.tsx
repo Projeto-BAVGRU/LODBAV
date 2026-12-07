@@ -702,14 +702,15 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
                     </td>
 
                     {/* Supervisão / LT / Editor */}
-                    <td className="py-2.5 px-3 align-top border-r border-slate-100 min-w-[200px]">
-                      <div className="flex items-start gap-2">
+                    <td className="p-0 pr-3 align-middle border-r border-slate-100 min-w-[215px]">
+                      <div className="flex items-stretch min-h-[56px] gap-2.5">
                         <PersonAvatar
                           name={row.editor || row.editor_lt || row.supervisao || 'Turno'}
-                          size="xs"
-                          className="mt-0.5"
+                          size="full"
+                          shape="square"
+                          className="w-12 h-auto self-stretch"
                         />
-                        <div className="min-w-0 text-xs leading-snug space-y-0.5">
+                        <div className="min-w-0 flex flex-col justify-center py-2 text-xs leading-snug space-y-0.5">
                           <div className="text-slate-900 truncate">
                             <span className="text-slate-500 font-medium">Sup.:</span>{' '}
                             <span className="font-semibold">{row.supervisao || '—'}</span>

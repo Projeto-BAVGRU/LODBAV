@@ -45,9 +45,7 @@ O projeto padroniza **cantos precisos de `4px`** em todo o tema Tailwind v4 (`sr
 }
 ```
 
-> **Regra:** Mantém a aparência geométrica, sóbria e corporativa em botões, cartões, inputs, modais e listas suspensas. Exceções intencionais:
-> - `rounded-full` — reservado exclusivamente a **avatares circulares** fora de listas suspensas (ex.: usuário no cabeçalho, preview de perfil).
-> - `rounded-none` — obrigatório em **avatares quadrados edge-to-edge** dentro de listas suspensas com foto.
+> **Regra:** Mantém a aparência geométrica, sóbria e corporativa em botões, cartões, inputs, modais e listas suspensas. Em **todos os avatares de pessoas** (`PersonAvatar`), o padrão universal é `shape="square"` (`rounded-none`) encostado de ponta a ponta nas bordas do contêiner (`overflow-hidden`), sem espaços nos cantos e sem avatares circulares.
 
 ---
 
@@ -63,7 +61,7 @@ Todas as telas compartilham um fundo fixo não-interativo (`fixed inset-0 z-0 po
 
 ## 4. Cabeçalho Superior e Barra de Contexto
 
-- **Topbar Institucional**: fundo `bg-emerald-950 text-white`, logo Vibra Energia à esquerda (`h-7 w-auto object-contain`), título **Livro de Ocorrência Digital** em negrito e menu do usuário à direita com avatar circular + botão `Opções`.
+- **Topbar Institucional**: fundo `bg-emerald-950 text-white`, logo Vibra Energia à esquerda (`h-7 w-auto object-contain`), título **Livro de Ocorrência Digital** em negrito e botão de menu do usuário à direita em altura `h-9` com avatar quadrado edge-to-edge (`h-full w-9`) à esquerda e apenas ícone de menu (`Menu`) + seta (`ChevronDown`), sem texto. O cabeçalho interno do menu suspenso segue o mesmo padrão (`h-14` com avatar quadrado `h-full w-14`).
 - **Subbarra de Ações do Relatório**: cartão branco flutuante com navegação (`← Início`), contexto do turno (`Relatório de Turno | DD/MM/AAAA • TURNO`) e ações agrupadas (`Expandir`, `Pré-visualizar`, `Concluir` em `bg-emerald-900` com ícone âmbar, e botão de limpeza).
 
 ---
@@ -117,11 +115,13 @@ Padrão **universal** obrigatório para todos os campos de seleção de pessoas 
   - A partir de 2 caracteres, também permite localizar pelo início de sobrenomes (ex.: `"Silva"` encontra `"Carlos Silva"`), mantendo prioridade máxima para correspondência exata (`100`) e início do primeiro nome (`90`).
   - Em campos operacionais de equipe (`Nome do colaborador` e `Operador`), a lista prioriza **Colaboradores** primeiro e inclui também **LTs e Supervisores** cadastrados, evitando listas vazias ou bloqueios operacionais.
 
-### 6.4 Avatares Fora de Listas Suspensas (`PersonAvatar`)
-- Mantêm formato circular (`shape="circle"`, padrão) em chips e tabelas:
-  - `sm` (`28×28px`): chip de usuário na barra superior e linhas de gerenciamento.
-  - `md` (`36×36px`): linhas de auditoria e registros.
-  - `lg` (`56×56px`): edição de perfil no gerenciamento de equipe.
+### 6.4 Padrão Universal de Avatares (`PersonAvatar`)
+- **Todos** os avatares do sistema usam `shape="square"` (padrão) encostados nas bordas do contêiner (`overflow-hidden`, zero espaçamento nos cantos):
+  - **Listas suspensas (`SmartCombobox`)**: `w-12 h-full` dentro de linhas `h-12`.
+  - **Campos selecionados (`SmartCombobox`)**: `aspect-square h-full` colado à borda interna esquerda do input.
+  - **Cabeçalho e menu de opções**: `w-9 h-full` no botão (`h-9`) e `w-14 h-full` no cabeçalho do menu (`h-14`).
+  - **Tabelas de Gerenciamento e Registros**: `w-10 h-full` (`h-10`) em Gerenciar e `w-12 self-stretch` em Registros.
+  - **Modais de Cadastro e Auditoria**: `w-24 self-stretch` no cartão de upload de foto e `w-12 h-full` no cabeçalho de cada revisão de auditoria.
 
 ---
 

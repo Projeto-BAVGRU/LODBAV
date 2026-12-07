@@ -49,7 +49,7 @@ export const PersonAvatar: React.FC<PersonAvatarProps> = ({
   name,
   avatarUrl,
   size = 'sm',
-  shape = 'circle',
+  shape = 'square',
   className = '',
 }) => {
   const [imgFailed, setImgFailed] = useState(false);

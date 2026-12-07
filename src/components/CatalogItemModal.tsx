@@ -264,13 +264,15 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
 
         <form onSubmit={(e) => void handleSubmit(e)} className="p-5 space-y-4">
           {isPerson && (
-            <div className="flex items-center gap-4 pb-3 border-b border-slate-200">
+            <div className="flex items-stretch gap-3.5 pr-3.5 rounded-lg bg-slate-50 border border-slate-200 overflow-hidden">
               <PersonAvatar
                 name={nome || ENTITY_SINGULAR[entity]}
                 avatarUrl={avatarUrl}
                 size="lg"
+                shape="square"
+                className="w-24 h-auto self-stretch"
               />
-              <div className="space-y-1.5 flex-1 min-w-0">
+              <div className="py-3 space-y-1.5 flex-1 min-w-0">
                 <div className="text-xs font-semibold text-slate-700">
                   Foto de Avatar (opcional)
                 </div>
