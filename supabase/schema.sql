@@ -46,7 +46,7 @@ create table if not exists public.catalog_collaborators (
   nome text not null check (length(btrim(nome)) >= 2),
   nome_completo text not null default '',
   iso text check (iso is null or iso ~ '^\d{4}$'),
-  funcao text not null default '',
+  funcao text not null default 'Operador',
   access_profile text not null default 'user' check (access_profile in ('superadmin', 'admin', 'user')),
   avatar_url text,
   pin_hash text,
@@ -223,6 +223,14 @@ begin
   end if;
 end
 $$;
+
+-- Garante padrão 'Operador' na coluna funcao e preenche colaboradores sem função definida
+alter table public.catalog_collaborators
+  alter column funcao set default 'Operador';
+
+update public.catalog_collaborators
+set funcao = 'Operador'
+where coalesce(btrim(funcao), '') = '';
 
 -- ----------------------------------------------------------------------------
 -- 3. Sessões Autenticadas (Tokens Opacos com Hash SHA-256)

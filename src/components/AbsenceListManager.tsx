@@ -177,7 +177,7 @@ export const AbsenceListManager: React.FC<AbsenceListManagerProps> = ({
                                 value={editNome}
                                 onChange={setEditNome}
                                 options={collaboratorOptions}
-                                placeholder="Nome do colaborador"
+                                placeholder="Nome de Guerra"
                                 emptyHint="Nenhuma pessoa cadastrada em Gerenciar."
                                 inputClassName="w-full px-2.5 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                               />
@@ -338,7 +338,7 @@ export const AbsenceListManager: React.FC<AbsenceListManagerProps> = ({
                 value={nome}
                 onChange={setNome}
                 options={collaboratorOptions}
-                placeholder="Digite ou selecione o colaborador"
+                placeholder="Nome de Guerra"
                 emptyHint="Nenhuma pessoa cadastrada em Gerenciar."
                 inputClassName="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
@@ -383,7 +383,7 @@ export const AbsenceListManager: React.FC<AbsenceListManagerProps> = ({
                 value={observacao}
                 onChange={(e) => setObservacao(e.target.value)}
                 maxLength={30}
-                placeholder="Ex. Atestado, Exame, Curso, Treinamento,..."
+                placeholder="Motivo"
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>

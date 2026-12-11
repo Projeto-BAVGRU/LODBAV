@@ -361,7 +361,7 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar nº, supervisor, LT, frota ou ocorrência..."
+            placeholder="Buscar..."
             className="w-full pl-8 pr-8 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700"
           />
           {searchTerm && (
@@ -492,11 +492,11 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
               <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider min-w-[130px] border-r border-slate-200">
                 Editor
               </th>
-              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider border-r border-slate-200">
-                Resumo Operacional
+              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-center w-24 border-r border-slate-200">
+                Registros
               </th>
-              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider w-64 border-r border-slate-200">
-                Versão e Auditoria
+              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider w-56 border-r border-slate-200">
+                Versão e Data
               </th>
               <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-center w-56">
                 Ações
@@ -619,21 +619,12 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
                         .join(' — ')
                     : 'Sem ocorrências registradas no turno.';
 
-                const summaryLabel =
-                  jetCount > 0
-                    ? totalEvents === jetCount
-                      ? `${jetCount} ${jetCount === 1 ? 'alerta' : 'alertas'} JET`
-                      : `${totalEvents} registros (${jetCount} JET)`
-                    : totalEvents > 0
-                      ? `${totalEvents} ${totalEvents === 1 ? 'registro' : 'registros'}`
-                      : 'Normal';
-
                 const summaryClass =
                   jetCount > 0
-                    ? 'text-amber-800 font-semibold'
+                    ? 'text-amber-800 font-bold'
                     : totalEvents > 0
                       ? 'text-slate-800 font-semibold'
-                      : 'text-emerald-800 font-medium';
+                      : 'text-slate-400 font-medium';
 
                 const isSelected = selectedRowId === row.id;
                 const rowStateClasses = isSelected
@@ -687,17 +678,17 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
                       {row.editor || <span className="text-slate-300">—</span>}
                     </td>
 
-                    {/* Resumo Operacional (resumo único com detalhamento no hover) */}
-                    <td className="py-2.5 px-3 align-top border-r border-slate-100 whitespace-nowrap">
+                    {/* Registros (somente contagem com detalhamento no hover) */}
+                    <td className="py-2.5 px-3 align-top text-center border-r border-slate-100 whitespace-nowrap">
                       <span
                         title={summaryTooltip}
                         className={`text-xs tabular-nums ${summaryClass}`}
                       >
-                        {summaryLabel}
+                        {totalEvents}
                       </span>
                     </td>
 
-                    {/* Versão e Auditoria */}
+                    {/* Versão e Data */}
                     <td className="py-2.5 px-3 align-top border-r border-slate-100 whitespace-nowrap">
                       {isDeleted ? (
                         <span className="text-xs font-semibold text-red-700 tabular-nums">

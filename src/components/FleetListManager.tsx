@@ -39,11 +39,11 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
   items,
   onChange,
   reasonOptions = [],
-  prefixPlaceholder = 'Ex: 2131',
+  prefixPlaceholder = 'Frota',
   prefixMask,
   reasonLabel = 'Motivo',
   descriptionLabel = 'Descrição',
-  descriptionPlaceholder = 'Descreva o problema ou detalhe...',
+  descriptionPlaceholder = 'Descrição',
   descriptionMaxLength,
   showObservations = false,
   useDateRange = false,
@@ -777,7 +777,7 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
                     )
                   }
                   options={responsibleOptions}
-                  placeholder={descriptionPlaceholder || 'Digite ou selecione'}
+                  placeholder={descriptionPlaceholder || 'Nome de Guerra'}
                   emptyHint="Nenhuma pessoa cadastrada em Gerenciar."
                   inputClassName="block w-full h-[38px] px-2.5 py-2 text-sm leading-5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />

@@ -60,8 +60,7 @@ export const ActionReasonModal: React.FC<ActionReasonModalProps> = ({
           icon: <History className="w-4 h-4 text-amber-400" />,
           notice:
             'O relatório original permanece imutável no histórico de versões. Informe o motivo da alteração para constar no log e no selo do PDF.',
-          placeholder:
-            'Ex.: Inclusão de PT emitida após encerramento ou correção do prefixo da frota liberada...',
+          placeholder: 'Motivo da reedição',
           confirmLabel: `Gravar Versão ${nextVersion}`,
           confirmClass: 'bg-emerald-800 hover:bg-emerald-900 text-white',
         }
@@ -74,8 +73,7 @@ export const ActionReasonModal: React.FC<ActionReasonModalProps> = ({
             icon: <ShieldAlert className="w-4 h-4 text-red-300" />,
             notice:
               'Por segurança anti-adulteração, todas as versões anteriores e o motivo desta exclusão permanecem permanentemente registrados.',
-            placeholder:
-              'Ex.: Registro lançado em duplicidade para o mesmo turno e mesma data...',
+            placeholder: 'Motivo da exclusão',
             confirmLabel: 'Confirmar Exclusão Auditada',
             confirmClass: 'bg-red-700 hover:bg-red-800 text-white',
           }
@@ -87,7 +85,7 @@ export const ActionReasonModal: React.FC<ActionReasonModalProps> = ({
             icon: <RotateCcw className="w-4 h-4 text-amber-400" />,
             notice:
               'A restauração gera uma nova entrada permanente no log de atividades com data, hora e responsável.',
-            placeholder: 'Ex.: Exclusão realizada por engano; relatório válido para o turno...',
+            placeholder: 'Motivo da restauração',
             confirmLabel: 'Restaurar Registro',
             confirmClass: 'bg-emerald-800 hover:bg-emerald-900 text-white',
           };

@@ -426,7 +426,7 @@ export function downloadCatalogCsvTemplate(entity: CatalogEntityKey): void {
         'Nome de Guerra;Nome Completo;ISO;Funcao;Perfil de Acesso;PIN;Status\n' +
         'Horácio;Horácio Oliveira;0101;Supervisor;Super-Administrador;1234;Ativo\n' +
         'Anderson;Anderson Souza;0204;Líder de Turno (LT);Administrador;2580;Ativo\n' +
-        'Rafael;Rafael Lima;0318;Operador de Abastecimento;Colaborador;;Ativo\n',
+        'Rafael;Rafael Lima;0318;Operador;Colaborador;;Ativo\n',
     },
     fleets: {
       filename: 'modelo_frotas.csv',

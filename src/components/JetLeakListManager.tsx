@@ -227,7 +227,7 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
                                   value={editDetalheLocal}
                                   onChange={setEditDetalheLocal}
                                   options={islandOptions}
-                                  placeholder="Ex.: 01"
+                                  placeholder="Nº"
                                   inputClassName="w-full px-2.5 py-1.5 text-xs font-mono-report border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                                 />
                               ) : (
@@ -253,7 +253,7 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
                                 onChange={setEditFrota}
                                 transformInput={normalizeFleetFreeText}
                                 options={fleetOptions}
-                                placeholder="SRV-2125"
+                                placeholder="Frota"
                                 inputClassName="w-full px-2.5 py-1.5 text-xs font-mono-report uppercase border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                               />
                             </div>
@@ -269,7 +269,7 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
                                 value={editOperador}
                                 onChange={setEditOperador}
                                 options={collaboratorOptions}
-                                placeholder="Operador"
+                                placeholder="Nome de Guerra"
                                 emptyHint="Nenhuma pessoa cadastrada em Gerenciar."
                                 inputClassName="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                               />
@@ -313,7 +313,7 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
                               rows={2}
                               value={editObservacoes}
                               onChange={(e) => setEditObservacoes(e.target.value)}
-                              placeholder="Observações sobre o vazamento (opcional)..."
+                              placeholder="Observações"
                               className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                             />
                           </div>
@@ -465,7 +465,7 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
                 value={detalheLocal}
                 onChange={setDetalheLocal}
                 options={islandOptions}
-                placeholder="01"
+                placeholder="Nº"
                 inputClassName="w-full sm:w-[10.5ch] px-2.5 py-2 text-sm font-mono-report bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             ) : (
@@ -490,7 +490,7 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
               onChange={setFrota}
               transformInput={normalizeFleetFreeText}
               options={fleetOptions}
-              placeholder="SRV-2125"
+              placeholder="Frota"
               inputClassName="w-full sm:w-[11.5ch] px-2.5 py-2 text-sm font-mono-report uppercase bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
@@ -506,7 +506,7 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
               value={operador}
               onChange={setOperador}
               options={collaboratorOptions}
-              placeholder="Operador"
+              placeholder="Nome de Guerra"
               emptyHint="Nenhuma pessoa cadastrada em Gerenciar."
               inputClassName="w-full sm:w-[18ch] lg:w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
@@ -588,7 +588,7 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
               rows={3}
               value={observacoes}
               onChange={(e) => setObservacoes(e.target.value)}
-              placeholder="Descreva as observações sobre este vazamento..."
+              placeholder="Observações"
               className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>

@@ -1874,7 +1874,7 @@ export function App() {
                         setForm((prev) => ({ ...prev, supervisao: next }))
                       }
                       options={supervisorOptions}
-                      placeholder="Selecione ou digite"
+                      placeholder="Nome de Guerra"
                       emptyHint="Nenhum supervisor cadastrado em Gerenciar."
                       inputClassName={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 ${
                         showValidationErrors && validationErrors.supervisao
@@ -1915,7 +1915,7 @@ export function App() {
                         }))
                       }
                       options={ltOptions}
-                      placeholder="Selecione ou digite"
+                      placeholder="Nome de Guerra"
                       emptyHint="Nenhum LT cadastrado em Gerenciar."
                       inputClassName={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 ${
                         showValidationErrors && validationErrors.editorLt
@@ -1953,7 +1953,7 @@ export function App() {
                         setForm((prev) => ({ ...prev, editor: next }))
                       }
                       options={editorOptions}
-                      placeholder="Selecione ou digite"
+                      placeholder="Nome de Guerra"
                       emptyHint="Nenhum membro cadastrado em Gerenciar."
                       inputClassName={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 ${
                         showValidationErrors && validationErrors.editor
@@ -2100,7 +2100,7 @@ export function App() {
                   badgeColor="amber"
                   formId="fleet-out-of-service-form"
                   prefixMask="srv-1234"
-                  prefixPlaceholder="SRV-2125"
+                  prefixPlaceholder="Frota"
                   descriptionLabel="Observações"
                   descriptionPlaceholder="Observações"
                   fleetOptions={fleetOptions}
@@ -2124,7 +2124,7 @@ export function App() {
                   formId="fleet-hibernation-form"
                   useDateRange
                   prefixMask="srv-1234"
-                  prefixPlaceholder="SRV-2125"
+                  prefixPlaceholder="Frota"
                   descriptionLabel="Observações"
                   descriptionPlaceholder="Observações"
                   fleetOptions={fleetOptions}
@@ -2140,10 +2140,10 @@ export function App() {
                   formId="fleet-released-form"
                   showObservations
                   prefixMask="srv-1234"
-                  prefixPlaceholder="SRV-2125"
+                  prefixPlaceholder="Frota"
                   reasonLabel="Setor"
                   descriptionLabel="Responsável"
-                  descriptionPlaceholder="Selecione ou digite"
+                  descriptionPlaceholder="Nome de Guerra"
                   descriptionMaxLength={40}
                   fleetOptions={fleetOptions}
                   responsibleOptions={allPeopleOptions}
@@ -2205,7 +2205,7 @@ export function App() {
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, observacoesExtra: e.target.value }))
                   }
-                  placeholder="Outras observações pontuais para constar antes do encerramento..."
+                  placeholder="Ocorrências do turno"
                   className={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 ${
                     section6HasError
                       ? 'border-red-500 bg-red-50/40 focus:ring-red-500'

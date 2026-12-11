@@ -498,7 +498,7 @@ export const ReportAttachmentsManager: React.FC<ReportAttachmentsManagerProps> =
                     disabled={disabled}
                     maxLength={140}
                     onChange={(e) => handleUpdateCaption(item.id, e.target.value)}
-                    placeholder="Legenda opcional (ex.: PT 0142, Avaria SRV-2125)"
+                    placeholder="Legenda (opcional)"
                     className="w-full px-2.5 py-1.5 text-xs rounded-md border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 focus:outline-none text-slate-800 placeholder:text-slate-400"
                   />
                 </div>

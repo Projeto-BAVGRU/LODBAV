@@ -1,15 +1,24 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Briefcase,
   Check,
+  ChevronDown,
+  Compass,
   Edit2,
   FileSpreadsheet,
+  KeyRound,
   Lock,
   Plus,
   Power,
   RefreshCw,
   Search,
+  Shield,
+  ShieldCheck,
+  SlidersHorizontal,
   Trash2,
+  Users,
+  Wrench,
   X,
 } from 'lucide-react';
 import type {
@@ -49,12 +58,95 @@ export function formatAccessProfileLabel(profile: AccessProfile): string {
   return 'Colaborador';
 }
 
+type CollaboratorRoleFilter =
+  | 'all'
+  | 'gerencia'
+  | 'supervisores'
+  | 'lt'
+  | 'operador';
+
+const COLLABORATOR_ROLE_FILTERS: {
+  key: CollaboratorRoleFilter;
+  label: string;
+  description: string;
+}[] = [
+  { key: 'gerencia', label: 'Gerência', description: 'Gestão e coordenação' },
+  { key: 'supervisores', label: 'Supervisores', description: 'Supervisão de turno' },
+  { key: 'lt', label: 'LT', description: 'Líderes de turno' },
+  { key: 'operador', label: 'Operadores', description: 'Equipe operacional' },
+];
+
 function normalizeSearch(s: string): string {
   return s
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .trim();
+}
+
+function matchesCollaboratorRoleFilter(
+  c: CatalogCollaborator,
+  filter: CollaboratorRoleFilter
+): boolean {
+  if (filter === 'all') return true;
+  const fn = normalizeSearch(c.funcao || '');
+  const isGerencia =
+    fn.includes('geren') || fn.includes('gestor') || fn.includes('coordenad');
+  const isSupervisor = fn.includes('supervisor');
+  const isLt = fn.includes('lider') || /\blt\b/.test(fn);
+
+  if (filter === 'gerencia') return isGerencia;
+  if (filter === 'supervisores') return isSupervisor;
+  if (filter === 'lt') return isLt;
+  if (filter === 'operador') {
+    return !isGerencia && !isSupervisor && !isLt;
+  }
+  return true;
+}
+
+type CollaboratorAccessFilter =
+  | 'all'
+  | 'privileged'
+  | 'superadmin'
+  | 'admin'
+  | 'user';
+
+const COLLABORATOR_ACCESS_FILTERS: {
+  key: CollaboratorAccessFilter;
+  label: string;
+  description: string;
+}[] = [
+  {
+    key: 'privileged',
+    label: 'Admins e Super-Admins',
+    description: 'Todos os acessos administrativos',
+  },
+  {
+    key: 'superadmin',
+    label: 'Super-Administrador',
+    description: 'Gestão total e exclusões',
+  },
+  {
+    key: 'admin',
+    label: 'Administrador',
+    description: 'Edição de dados e cadastros',
+  },
+  {
+    key: 'user',
+    label: 'Colaborador',
+    description: 'Sem perfil administrativo',
+  },
+];
+
+function matchesCollaboratorAccessFilter(
+  c: CatalogCollaborator,
+  filter: CollaboratorAccessFilter
+): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'privileged') {
+    return c.accessProfile === 'superadmin' || c.accessProfile === 'admin';
+  }
+  return c.accessProfile === filter;
 }
 
 function parseGuestProfile(raw: unknown): AccessProfile {
@@ -96,6 +188,13 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [roleFilter, setRoleFilter] = useState<CollaboratorRoleFilter>('all');
+  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
+  const roleMenuRef = useRef<HTMLDivElement | null>(null);
+  const [accessFilter, setAccessFilter] =
+    useState<CollaboratorAccessFilter>('all');
+  const [accessMenuOpen, setAccessMenuOpen] = useState(false);
+  const accessMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [itemModalOpen, setItemModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<AnyCatalogItem | null>(null);
@@ -104,6 +203,35 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyRowId, setBusyRowId] = useState<string | null>(null);
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!roleMenuOpen && !accessMenuOpen) return;
+    const handleOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (roleMenuOpen && roleMenuRef.current && !roleMenuRef.current.contains(target)) {
+        setRoleMenuOpen(false);
+      }
+      if (
+        accessMenuOpen &&
+        accessMenuRef.current &&
+        !accessMenuRef.current.contains(target)
+      ) {
+        setAccessMenuOpen(false);
+      }
+    };
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setRoleMenuOpen(false);
+        setAccessMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [roleMenuOpen, accessMenuOpen]);
 
   const effectiveRole: AccessProfile = isGuest ? 'superadmin' : currentUser.role;
   const isSuperAdmin = effectiveRole === 'superadmin';
@@ -350,21 +478,57 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
     return result;
   };
 
+  const roleFilterCounts = useMemo<Record<CollaboratorRoleFilter, number>>(() => {
+    if (activeTab !== 'collaborators') {
+      return { all: 0, gerencia: 0, supervisores: 0, lt: 0, operador: 0 };
+    }
+    const collaborators = items as CatalogCollaborator[];
+    return {
+      all: collaborators.length,
+      gerencia: collaborators.filter((c) => matchesCollaboratorRoleFilter(c, 'gerencia')).length,
+      supervisores: collaborators.filter((c) => matchesCollaboratorRoleFilter(c, 'supervisores')).length,
+      lt: collaborators.filter((c) => matchesCollaboratorRoleFilter(c, 'lt')).length,
+      operador: collaborators.filter((c) => matchesCollaboratorRoleFilter(c, 'operador')).length,
+    };
+  }, [items, activeTab]);
+
+  const accessFilterCounts = useMemo<
+    Record<CollaboratorAccessFilter, number>
+  >(() => {
+    if (activeTab !== 'collaborators') {
+      return { all: 0, privileged: 0, superadmin: 0, admin: 0, user: 0 };
+    }
+    const collaborators = items as CatalogCollaborator[];
+    return {
+      all: collaborators.length,
+      privileged: collaborators.filter((c) =>
+        matchesCollaboratorAccessFilter(c, 'privileged')
+      ).length,
+      superadmin: collaborators.filter((c) => c.accessProfile === 'superadmin')
+        .length,
+      admin: collaborators.filter((c) => c.accessProfile === 'admin').length,
+      user: collaborators.filter((c) => c.accessProfile === 'user').length,
+    };
+  }, [items, activeTab]);
+
   const filteredItems = useMemo(() => {
     const q = normalizeSearch(searchTerm);
-    if (!q) return items;
 
     return items.filter((item) => {
       if (activeTab === 'collaborators') {
         const c = item as CatalogCollaborator;
+        if (!matchesCollaboratorRoleFilter(c, roleFilter)) return false;
+        if (!matchesCollaboratorAccessFilter(c, accessFilter)) return false;
+        if (!q) return true;
         return (
           normalizeSearch(c.nome).includes(q) ||
           normalizeSearch(c.nomeCompleto).includes(q) ||
           normalizeSearch(c.iso || '').includes(q) ||
-          normalizeSearch(c.funcao).includes(q) ||
+          normalizeSearch(c.funcao || 'Operador').includes(q) ||
           normalizeSearch(formatAccessProfileLabel(c.accessProfile)).includes(q)
         );
       }
+      if (!q) return true;
       if (activeTab === 'fleets') {
         const f = item as CatalogFleet;
         return (
@@ -380,7 +544,7 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
         normalizeSearch(isl.descricao).includes(q)
       );
     });
-  }, [items, searchTerm, activeTab]);
+  }, [items, searchTerm, activeTab, roleFilter, accessFilter]);
 
   const handleToggleActive = async (item: AnyCatalogItem) => {
     if (!canEditRow(item)) return;
@@ -506,6 +670,10 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                 onClick={() => {
                   setActiveTab(tab.key);
                   setSearchTerm('');
+                  setRoleFilter('all');
+                  setRoleMenuOpen(false);
+                  setAccessFilter('all');
+                  setAccessMenuOpen(false);
                   setSelectedRowId(null);
                 }}
                 className={`px-4 py-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition cursor-pointer ${
@@ -523,29 +691,345 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
 
       {/* Barra de ações da planilha (flush, sem caixas aninhadas) */}
       <div className="w-full px-4 sm:px-6 py-2.5 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="relative flex-1 min-w-[200px] max-w-md">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder={
-              activeTab === 'collaborators'
-                ? 'Filtrar por nome de guerra, nome completo, ISO ou função...'
-                : `Filtrar ${activeTabMeta.label.toLowerCase()}...`
-            }
-            className="w-full pl-8 pr-8 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700"
-          />
-          {searchTerm && (
-            <button
-              type="button"
-              onClick={() => setSearchTerm('')}
-              aria-label="Limpar filtro"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+          <div className="relative flex-1 min-w-[180px] max-w-sm">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder={
+                activeTab === 'collaborators'
+                  ? 'Buscar colaborador...'
+                  : `Buscar ${activeTabMeta.label.toLowerCase()}...`
+              }
+              className="w-full pl-8 pr-8 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                aria-label="Limpar filtro"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {activeTab === 'collaborators' && (() => {
+            const activeRoleMeta = COLLABORATOR_ROLE_FILTERS.find(
+              (opt) => opt.key === roleFilter
+            );
+            const renderRoleIcon = (key: CollaboratorRoleFilter, isActive: boolean) => {
+              const cls = `w-3.5 h-3.5 shrink-0 ${
+                isActive ? 'text-emerald-700' : 'text-slate-400'
+              }`;
+              if (key === 'gerencia') return <Briefcase className={cls} />;
+              if (key === 'supervisores') return <ShieldCheck className={cls} />;
+              if (key === 'lt') return <Compass className={cls} />;
+              if (key === 'operador') return <Wrench className={cls} />;
+              return <Users className={cls} />;
+            };
+
+            return (
+              <div ref={roleMenuRef} className="relative">
+                <button
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={roleMenuOpen}
+                  onClick={() => {
+                    setAccessMenuOpen(false);
+                    setRoleMenuOpen((prev) => !prev);
+                  }}
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-md border shadow-2xs transition cursor-pointer whitespace-nowrap ${
+                    roleFilter !== 'all'
+                      ? 'bg-emerald-50/90 border-emerald-600/70 text-emerald-950 hover:bg-emerald-50'
+                      : 'bg-white border-slate-300 text-slate-700 hover:border-slate-400 hover:bg-slate-50'
+                  }`}
+                >
+                  {roleFilter === 'all' ? (
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-800 shrink-0" />
+                  ) : (
+                    renderRoleIcon(roleFilter, true)
+                  )}
+                  <span className="font-semibold">
+                    {activeRoleMeta ? activeRoleMeta.label : 'Função'}
+                  </span>
+                  <span
+                    className={`text-[11px] tabular-nums ${
+                      roleFilter !== 'all' ? 'text-emerald-800/80' : 'text-slate-400'
+                    }`}
+                  >
+                    ({roleFilterCounts[roleFilter]})
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${
+                      roleMenuOpen ? 'rotate-180 text-emerald-800' : ''
+                    }`}
+                  />
+                </button>
+
+                {roleMenuOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="Filtrar colaboradores por função"
+                    className="absolute left-0 mt-1.5 w-64 bg-white border border-slate-200 rounded-xl shadow-xl shadow-slate-900/10 ring-1 ring-black/5 py-1.5 z-40"
+                  >
+                    <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Filtrar por função
+                    </div>
+
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={roleFilter === 'all'}
+                      onClick={() => {
+                        setRoleFilter('all');
+                        setRoleMenuOpen(false);
+                        setSelectedRowId(null);
+                      }}
+                      className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left transition cursor-pointer ${
+                        roleFilter === 'all'
+                          ? 'bg-emerald-50/90 text-emerald-950'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        {renderRoleIcon('all', roleFilter === 'all')}
+                        <span className="text-xs font-semibold truncate">
+                          Todas as funções
+                        </span>
+                      </span>
+                      <span className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] font-medium text-slate-400 tabular-nums">
+                          {roleFilterCounts.all}
+                        </span>
+                        <Check
+                          className={`w-3.5 h-3.5 ${
+                            roleFilter === 'all'
+                              ? 'text-emerald-700 opacity-100'
+                              : 'opacity-0'
+                          }`}
+                        />
+                      </span>
+                    </button>
+
+                    <div className="my-1 border-t border-slate-100" />
+
+                    {COLLABORATOR_ROLE_FILTERS.map((opt) => {
+                      const isActive = roleFilter === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          role="option"
+                          aria-selected={isActive}
+                          onClick={() => {
+                            setRoleFilter(opt.key);
+                            setRoleMenuOpen(false);
+                            setSelectedRowId(null);
+                          }}
+                          className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left transition cursor-pointer ${
+                            isActive
+                              ? 'bg-emerald-50/90 text-emerald-950'
+                              : 'text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            {renderRoleIcon(opt.key, isActive)}
+                            <span className="min-w-0">
+                              <span className="block text-xs font-semibold leading-tight truncate">
+                                {opt.label}
+                              </span>
+                              <span className="block text-[11px] text-slate-400 leading-tight truncate">
+                                {opt.description}
+                              </span>
+                            </span>
+                          </span>
+                          <span className="flex items-center gap-2 shrink-0">
+                            <span
+                              className={`text-[11px] font-semibold tabular-nums ${
+                                isActive ? 'text-emerald-800' : 'text-slate-400'
+                              }`}
+                            >
+                              {roleFilterCounts[opt.key]}
+                            </span>
+                            <Check
+                              className={`w-3.5 h-3.5 ${
+                                isActive
+                                  ? 'text-emerald-700 opacity-100'
+                                  : 'opacity-0'
+                              }`}
+                            />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {activeTab === 'collaborators' && (() => {
+            const activeAccessMeta = COLLABORATOR_ACCESS_FILTERS.find(
+              (opt) => opt.key === accessFilter
+            );
+            const renderAccessIcon = (
+              key: CollaboratorAccessFilter,
+              isActive: boolean
+            ) => {
+              const cls = `w-3.5 h-3.5 shrink-0 ${
+                isActive ? 'text-emerald-700' : 'text-slate-400'
+              }`;
+              if (key === 'superadmin') return <ShieldCheck className={cls} />;
+              if (key === 'admin') return <Shield className={cls} />;
+              if (key === 'privileged') return <KeyRound className={cls} />;
+              return <Users className={cls} />;
+            };
+
+            return (
+              <div ref={accessMenuRef} className="relative">
+                <button
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={accessMenuOpen}
+                  onClick={() => {
+                    setRoleMenuOpen(false);
+                    setAccessMenuOpen((prev) => !prev);
+                  }}
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-md border shadow-2xs transition cursor-pointer whitespace-nowrap ${
+                    accessFilter !== 'all'
+                      ? 'bg-emerald-50/90 border-emerald-600/70 text-emerald-950 hover:bg-emerald-50'
+                      : 'bg-white border-slate-300 text-slate-700 hover:border-slate-400 hover:bg-slate-50'
+                  }`}
+                >
+                  {accessFilter === 'all' ? (
+                    <KeyRound className="w-3.5 h-3.5 text-emerald-800 shrink-0" />
+                  ) : (
+                    renderAccessIcon(accessFilter, true)
+                  )}
+                  <span className="font-semibold">
+                    {activeAccessMeta ? activeAccessMeta.label : 'Acesso'}
+                  </span>
+                  <span
+                    className={`text-[11px] tabular-nums ${
+                      accessFilter !== 'all'
+                        ? 'text-emerald-800/80'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    ({accessFilterCounts[accessFilter]})
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${
+                      accessMenuOpen ? 'rotate-180 text-emerald-800' : ''
+                    }`}
+                  />
+                </button>
+
+                {accessMenuOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="Filtrar colaboradores por perfil de acesso"
+                    className="absolute left-0 mt-1.5 w-64 bg-white border border-slate-200 rounded-xl shadow-xl shadow-slate-900/10 ring-1 ring-black/5 py-1.5 z-40"
+                  >
+                    <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Perfil de acesso
+                    </div>
+
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={accessFilter === 'all'}
+                      onClick={() => {
+                        setAccessFilter('all');
+                        setAccessMenuOpen(false);
+                        setSelectedRowId(null);
+                      }}
+                      className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left transition cursor-pointer ${
+                        accessFilter === 'all'
+                          ? 'bg-emerald-50/90 text-emerald-950'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        {renderAccessIcon('all', accessFilter === 'all')}
+                        <span className="text-xs font-semibold truncate">
+                          Todos os perfis
+                        </span>
+                      </span>
+                      <span className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] font-medium text-slate-400 tabular-nums">
+                          {accessFilterCounts.all}
+                        </span>
+                        <Check
+                          className={`w-3.5 h-3.5 ${
+                            accessFilter === 'all'
+                              ? 'text-emerald-700 opacity-100'
+                              : 'opacity-0'
+                          }`}
+                        />
+                      </span>
+                    </button>
+
+                    <div className="my-1 border-t border-slate-100" />
+
+                    {COLLABORATOR_ACCESS_FILTERS.map((opt) => {
+                      const isActive = accessFilter === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          role="option"
+                          aria-selected={isActive}
+                          onClick={() => {
+                            setAccessFilter(opt.key);
+                            setAccessMenuOpen(false);
+                            setSelectedRowId(null);
+                          }}
+                          className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left transition cursor-pointer ${
+                            isActive
+                              ? 'bg-emerald-50/90 text-emerald-950'
+                              : 'text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            {renderAccessIcon(opt.key, isActive)}
+                            <span className="min-w-0">
+                              <span className="block text-xs font-semibold leading-tight truncate">
+                                {opt.label}
+                              </span>
+                              <span className="block text-[11px] text-slate-400 leading-tight truncate">
+                                {opt.description}
+                              </span>
+                            </span>
+                          </span>
+                          <span className="flex items-center gap-2 shrink-0">
+                            <span
+                              className={`text-[11px] font-semibold tabular-nums ${
+                                isActive ? 'text-emerald-800' : 'text-slate-400'
+                              }`}
+                            >
+                              {accessFilterCounts[opt.key]}
+                            </span>
+                            <Check
+                              className={`w-3.5 h-3.5 ${
+                                isActive
+                                  ? 'text-emerald-700 opacity-100'
+                                  : 'opacity-0'
+                              }`}
+                            />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         <div className="flex items-center gap-2">
@@ -691,11 +1175,34 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
               <tr>
                 <td colSpan={colSpanCount} className="py-16 px-4 text-center">
                   <p className="text-sm font-medium text-slate-600">
-                    {searchTerm
-                      ? `Nenhum registro encontrado para "${searchTerm}".`
+                    {searchTerm ||
+                    (activeTab === 'collaborators' &&
+                      (roleFilter !== 'all' || accessFilter !== 'all'))
+                      ? 'Nenhum registro encontrado para os filtros aplicados.'
                       : `Nenhum item cadastrado em ${activeTabMeta.label}.`}
                   </p>
-                  {canModifyCatalog && !searchTerm && (
+                  {(searchTerm ||
+                    (activeTab === 'collaborators' &&
+                      (roleFilter !== 'all' || accessFilter !== 'all'))) && (
+                    <div className="mt-3 flex items-center justify-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchTerm('');
+                          setRoleFilter('all');
+                          setAccessFilter('all');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-950 bg-slate-100 hover:bg-emerald-50 border border-slate-300 rounded-md transition cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        Limpar filtros
+                      </button>
+                    </div>
+                  )}
+                  {canModifyCatalog &&
+                    !searchTerm &&
+                    roleFilter === 'all' &&
+                    accessFilter === 'all' && (
                     <div className="mt-3 flex items-center justify-center gap-2">
                       <button
                         type="button"
@@ -792,7 +1299,7 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                             {c.iso || <span className="text-slate-300 font-normal">—</span>}
                           </td>
                           <td className="py-1.5 px-3 text-xs text-slate-700 border-r border-slate-200/70">
-                            {c.funcao || <span className="text-slate-300">—</span>}
+                            {c.funcao || 'Operador'}
                           </td>
                           <td
                             className={`py-1.5 px-3 text-xs border-r border-slate-200/70 whitespace-nowrap ${profileColor}`}

@@ -60,7 +60,7 @@ const FourDigitPinInput: React.FC<FourDigitPinInputProps> = ({
         autoFocus={autoFocus}
         disabled={disabled}
         value={value}
-        placeholder="Digite 4 dígitos"
+        placeholder="4 dígitos"
         onChange={(e) => handleChange(e.target.value)}
         aria-label="PIN de 4 dígitos"
         className="w-full h-10 px-3 text-sm font-mono-report font-semibold tracking-[0.25em] tabular-nums bg-white/90 text-slate-900 border border-white/60 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 focus:bg-white disabled:bg-white/50 transition placeholder:tracking-normal placeholder:font-sans placeholder:font-normal placeholder:text-sm placeholder:text-slate-500"
@@ -303,7 +303,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
                   autoFocus
                   value={selectedName}
                   onChange={(e) => setSelectedName(e.target.value)}
-                  placeholder="Ex.: Horácio"
+                  placeholder="Nome de Guerra"
                   className="w-full h-10 px-3 text-sm bg-white/90 text-slate-900 border border-white/60 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:bg-white placeholder:text-slate-500"
                 />
               </div>
@@ -402,7 +402,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
                     }, 30);
                   }}
                   options={memberOptions}
-                  placeholder="Clique para selecionar ou digite seu nome"
+                  placeholder="Nome de Guerra"
                   emptyHint="Nenhum usuário ativo encontrado."
                   inputClassName="w-full px-3 py-2.5 text-sm bg-white/90 text-slate-900 border border-white/60 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:bg-white placeholder:text-slate-500"
                 />

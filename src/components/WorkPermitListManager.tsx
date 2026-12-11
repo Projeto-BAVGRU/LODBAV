@@ -287,7 +287,7 @@ export const WorkPermitListManager: React.FC<WorkPermitListManagerProps> = ({
                 type="text"
                 value={numero}
                 onChange={(e) => setNumero(e.target.value)}
-                placeholder="Ex: 0142"
+                placeholder="Nº da PT"
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
@@ -313,7 +313,7 @@ export const WorkPermitListManager: React.FC<WorkPermitListManagerProps> = ({
                 value={descricao}
                 onChange={(e) => setDescricao(e.target.value)}
                 maxLength={40}
-                placeholder="Ex. Manutenção, Solda, Elétrica,..."
+                placeholder="Serviço / Descrição"
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
@@ -328,7 +328,7 @@ export const WorkPermitListManager: React.FC<WorkPermitListManagerProps> = ({
                 value={emissor}
                 onChange={setEmissor}
                 options={issuerOptions}
-                placeholder="Digite ou selecione"
+                placeholder="Nome de Guerra"
                 emptyHint="Nenhuma pessoa cadastrada em Gerenciar."
                 inputClassName="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
