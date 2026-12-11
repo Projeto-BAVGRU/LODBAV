@@ -149,10 +149,10 @@ export const ActionReasonModal: React.FC<ActionReasonModalProps> = ({
               Responsável:{' '}
               <strong className="text-slate-900">{actor.nome}</strong> (
               {actor.role === 'superadmin'
-                ? 'Superadministrador'
+                ? 'Super-Administrador'
                 : actor.role === 'admin'
                   ? 'Administrador'
-                  : 'Usuário Comum'}
+                  : 'Colaborador'}
               )
             </span>
             <span className="tabular-nums">

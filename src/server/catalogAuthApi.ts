@@ -185,6 +185,7 @@ function parseAccessProfile(val: unknown): AccessProfile | null {
   }
   if (
     norm === 'user' ||
+    norm === 'colaborador' ||
     norm === 'usuario' ||
     norm === 'usuario comum' ||
     norm === 'comum' ||

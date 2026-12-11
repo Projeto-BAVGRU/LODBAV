@@ -1361,10 +1361,10 @@ export function App() {
                             : [
                                 authUser.funcao || null,
                                 authUser.role === 'superadmin'
-                                  ? 'Superadministrador'
+                                  ? 'Super-Administrador'
                                   : authUser.role === 'admin'
                                     ? 'Administrador'
-                                    : 'Usuário Comum',
+                                    : 'Colaborador',
                               ]
                                 .filter(Boolean)
                                 .join(' · ')}

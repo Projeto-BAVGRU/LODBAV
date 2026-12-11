@@ -93,10 +93,10 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
       subtitle:
         m.funcao ||
         (m.role === 'superadmin'
-          ? 'Superadministrador'
+          ? 'Super-Administrador'
           : m.role === 'admin'
             ? 'Administrador'
-            : 'Usuário Comum'),
+            : 'Colaborador'),
       avatarUrl: m.avatarUrl,
       showAvatar: true,
     }));

@@ -52,22 +52,23 @@ function parseAccessProfileCell(raw: string): {
   value: AccessProfile;
   label: string;
 } {
-  if (!raw) return { valid: true, value: 'user', label: 'Usuário Comum' };
+  if (!raw) return { valid: true, value: 'user', label: 'Colaborador' };
   const n = normalizeHeader(raw);
   if (n === 'superadmin' || n === 'superadministrador') {
-    return { valid: true, value: 'superadmin', label: 'Superadministrador' };
+    return { valid: true, value: 'superadmin', label: 'Super-Administrador' };
   }
   if (n === 'admin' || n === 'administrador' || n === 'adm') {
     return { valid: true, value: 'admin', label: 'Administrador' };
   }
   if (
     n === 'user' ||
+    n === 'colaborador' ||
     n === 'usuario' ||
     n === 'usuariocomum' ||
     n === 'comum' ||
     n === 'padrao'
   ) {
-    return { valid: true, value: 'user', label: 'Usuário Comum' };
+    return { valid: true, value: 'user', label: 'Colaborador' };
   }
   return { valid: false, value: 'user', label: raw };
 }
@@ -423,9 +424,9 @@ export function downloadCatalogCsvTemplate(entity: CatalogEntityKey): void {
       filename: 'modelo_colaboradores.csv',
       content:
         'Nome de Guerra;Nome Completo;ISO;Funcao;Perfil de Acesso;PIN;Status\n' +
-        'Horácio;Horácio Oliveira;0101;Supervisor;Superadministrador;1234;Ativo\n' +
+        'Horácio;Horácio Oliveira;0101;Supervisor;Super-Administrador;1234;Ativo\n' +
         'Anderson;Anderson Souza;0204;Líder de Turno (LT);Administrador;2580;Ativo\n' +
-        'Rafael;Rafael Lima;0318;Operador de Abastecimento;Usuário Comum;;Ativo\n',
+        'Rafael;Rafael Lima;0318;Operador de Abastecimento;Colaborador;;Ativo\n',
     },
     fleets: {
       filename: 'modelo_frotas.csv',

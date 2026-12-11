@@ -44,9 +44,9 @@ const TABS: { key: CatalogEntityKey; label: string; addLabel: string }[] = [
 ];
 
 export function formatAccessProfileLabel(profile: AccessProfile): string {
-  if (profile === 'superadmin') return 'Superadministrador';
+  if (profile === 'superadmin') return 'Super-Administrador';
   if (profile === 'admin') return 'Administrador';
-  return 'Usuário Comum';
+  return 'Colaborador';
 }
 
 function normalizeSearch(s: string): string {
@@ -552,14 +552,14 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
           {!canModifyCatalog && (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 mr-1">
               <Lock className="w-3.5 h-3.5 text-slate-400" />
-              Somente visualização (Usuário Comum)
+              Somente visualização (Colaborador)
             </span>
           )}
 
           {canModifyCatalog && !isSuperAdmin && (
             <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 mr-1">
               <Lock className="w-3.5 h-3.5 text-slate-400" />
-              Exclusão e perfis restritos ao Superadministrador
+              Exclusão e perfis restritos ao Super-Administrador
             </span>
           )}
 
@@ -867,7 +867,7 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                         <div className="flex items-center justify-end gap-1">
                           {!rowEditable ? (
                             <span
-                              title="Apenas Superadministradores podem alterar este perfil"
+                              title="Apenas Super-Administradores podem alterar este perfil"
                               className="inline-flex items-center gap-1 text-[11px] text-slate-400 pr-1"
                             >
                               <Lock className="w-3.5 h-3.5" />

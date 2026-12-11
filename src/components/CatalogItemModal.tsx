@@ -180,7 +180,7 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
       if (canManageAccess) {
         if (pinRequired && !/^\d{4}$/.test(pin)) {
           setErrorMsg(
-            'Perfis Administrador e Superadministrador exigem um PIN de 4 dígitos numéricos.'
+            'Perfis Administrador e Super-Administrador exigem um PIN de 4 dígitos numéricos.'
           );
           return;
         }
@@ -451,15 +451,13 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
                     }}
                     className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                   >
-                    <option value="user">Usuário Comum — sem administração</option>
-                    <option value="admin">Administrador — altera dados e cadastros</option>
-                    <option value="superadmin">
-                      Superadministrador — CRUD completo e gestão de acessos
-                    </option>
+                    <option value="user">Colaborador</option>
+                    <option value="admin">Administrador</option>
+                    <option value="superadmin">Super-Administrador</option>
                   </select>
                   {!canManageAccess && (
                     <p className="mt-1 text-[11px] text-slate-500">
-                      Somente Superadministradores podem promover perfis ou gerenciar PINs.
+                      Somente Super-Administradores podem promover perfis ou gerenciar PINs.
                     </p>
                   )}
                 </div>
@@ -504,7 +502,7 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
                           : isEditing && existingHasPin
                             ? 'Deixe em branco para manter o PIN atual'
                             : pinRequired
-                              ? 'Obrigatório para Administrador / Superadministrador'
+                              ? 'Obrigatório para Administrador / Super-Administrador'
                               : 'Opcional — defina apenas se fizer login no sistema'
                       }
                       className="w-full px-3 py-2 text-sm font-mono-report tracking-widest bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:bg-slate-100 disabled:text-slate-400"
@@ -522,7 +520,7 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
                           className="w-3.5 h-3.5 rounded border-slate-300 text-red-600 focus:ring-red-600 cursor-pointer"
                         />
                         <span className="text-[11px] font-medium text-slate-600">
-                          Remover PIN de acesso deste usuário comum
+                          Remover PIN de acesso deste colaborador
                         </span>
                       </label>
                     )}
