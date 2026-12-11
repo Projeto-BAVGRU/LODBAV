@@ -92,8 +92,6 @@ import {
 const GUEST_TOKEN = '__guest__';
 
 const EMPTY_CATALOG: CatalogBundle = {
-  supervisors: [],
-  lts: [],
   collaborators: [],
   fleets: [],
   islands: [],
@@ -139,7 +137,7 @@ export function App() {
   const [manageStats, setManageStats] = useState({
     activeCount: 0,
     totalCount: 0,
-    tabLabel: 'Supervisores',
+    tabLabel: 'Colaboradores',
   });
   const [recordsStats, setRecordsStats] = useState({
     showingCount: 0,
@@ -271,7 +269,8 @@ export function App() {
     setAuthUser({
       id: 'guest',
       nome: 'Convidado',
-      role: 'supervisor',
+      funcao: 'Supervisor',
+      role: 'superadmin',
       avatarUrl: null,
     });
     setViewMode('home');
@@ -326,54 +325,75 @@ export function App() {
     void fetchAuthStatus();
   };
 
-  const supervisorOptions = useMemo<SmartComboboxOption[]>(
-    () =>
-      catalog.supervisors
-        .filter((s) => s.ativo)
-        .map((s) => ({
-          id: s.id,
-          value: s.nome,
-          label: s.nome,
-          subtitle: 'Supervisor',
-          avatarUrl: s.avatarUrl,
-          showAvatar: true,
-        })),
-    [catalog.supervisors]
+  const activeCollaborators = useMemo(
+    () => catalog.collaborators.filter((c) => c.ativo),
+    [catalog.collaborators]
   );
 
-  const ltOptions = useMemo<SmartComboboxOption[]>(
-    () =>
-      catalog.lts
-        .filter((l) => l.ativo)
-        .map((l) => ({
-          id: l.id,
-          value: l.nome,
-          label: l.nome,
-          subtitle: 'Líder de Turno (LT)',
-          avatarUrl: l.avatarUrl,
-          showAvatar: true,
-        })),
-    [catalog.lts]
+  const normalizeFuncao = (val: string) =>
+    val
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
+  const toPersonOption = useCallback(
+    (c: CatalogBundle['collaborators'][number]): SmartComboboxOption => ({
+      id: c.id,
+      value: c.nome,
+      label: c.nome,
+      subtitle: c.funcao || (c.iso ? `ISO ${c.iso}` : 'Colaborador'),
+      searchTokens: `${c.nomeCompleto || ''} ${c.iso || ''} ${c.funcao || ''}`.trim(),
+      avatarUrl: c.avatarUrl,
+      showAvatar: true,
+    }),
+    []
   );
 
-  const editorOptions = useMemo<SmartComboboxOption[]>(
-    () => [...supervisorOptions, ...ltOptions],
-    [supervisorOptions, ltOptions]
-  );
+  const supervisorOptions = useMemo<SmartComboboxOption[]>(() => {
+    const byFuncao = activeCollaborators.filter((c) =>
+      normalizeFuncao(c.funcao).includes('supervisor')
+    );
+    const source =
+      byFuncao.length > 0
+        ? byFuncao
+        : activeCollaborators.filter((c) => c.accessProfile === 'superadmin');
+    return source.map(toPersonOption);
+  }, [activeCollaborators, toPersonOption]);
+
+  const ltOptions = useMemo<SmartComboboxOption[]>(() => {
+    const byFuncao = activeCollaborators.filter((c) =>
+      /\blt\b|lider/.test(normalizeFuncao(c.funcao))
+    );
+    const source =
+      byFuncao.length > 0
+        ? byFuncao
+        : activeCollaborators.filter((c) => c.accessProfile === 'admin');
+    return source.map(toPersonOption);
+  }, [activeCollaborators, toPersonOption]);
+
+  const editorOptions = useMemo<SmartComboboxOption[]>(() => {
+    const seen = new Set<string>();
+    const combined: SmartComboboxOption[] = [];
+    const prioritized = [
+      ...supervisorOptions,
+      ...ltOptions,
+      ...activeCollaborators
+        .filter((c) => c.hasPin || c.accessProfile !== 'user')
+        .map(toPersonOption),
+    ];
+    for (const opt of prioritized) {
+      const key = opt.label.trim().toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        combined.push(opt);
+      }
+    }
+    return combined;
+  }, [supervisorOptions, ltOptions, activeCollaborators, toPersonOption]);
 
   const collaboratorOptions = useMemo<SmartComboboxOption[]>(
-    () =>
-      catalog.collaborators
-        .filter((c) => c.ativo)
-        .map((c) => ({
-          id: c.id,
-          value: c.nome,
-          label: c.nome,
-          subtitle: c.funcao || 'Colaborador',
-          avatarUrl: c.avatarUrl,
-          showAvatar: true,
-        })),
-    [catalog.collaborators]
+    () => activeCollaborators.map(toPersonOption),
+    [activeCollaborators, toPersonOption]
   );
 
   const allPeopleOptions = useMemo<SmartComboboxOption[]>(() => {
@@ -392,7 +412,13 @@ export function App() {
   const peopleWithCollaboratorsFirst = useMemo<SmartComboboxOption[]>(() => {
     const seen = new Set<string>();
     const combined: SmartComboboxOption[] = [];
-    for (const opt of [...collaboratorOptions, ...ltOptions, ...supervisorOptions]) {
+    const nonLeaders = activeCollaborators
+      .filter((c) => {
+        const f = normalizeFuncao(c.funcao);
+        return !f.includes('supervisor') && !/\blt\b|lider/.test(f);
+      })
+      .map(toPersonOption);
+    for (const opt of [...nonLeaders, ...ltOptions, ...supervisorOptions, ...collaboratorOptions]) {
       const key = opt.label.trim().toLowerCase();
       if (!seen.has(key)) {
         seen.add(key);
@@ -400,7 +426,7 @@ export function App() {
       }
     }
     return combined;
-  }, [collaboratorOptions, ltOptions, supervisorOptions]);
+  }, [activeCollaborators, ltOptions, supervisorOptions, collaboratorOptions, toPersonOption]);
 
   const fleetOptions = useMemo<SmartComboboxOption[]>(
     () =>
@@ -1347,12 +1373,19 @@ export function App() {
                         <div className="text-xs font-bold text-slate-900 truncate">
                           {authUser.nome}
                         </div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-[11px] text-slate-500 truncate">
                           {isGuest
                             ? 'Modo Convidado (Local)'
-                            : authUser.role === 'supervisor'
-                              ? 'Supervisor'
-                              : 'Líder de Turno (LT)'}
+                            : [
+                                authUser.funcao || null,
+                                authUser.role === 'superadmin'
+                                  ? 'Superadministrador'
+                                  : authUser.role === 'admin'
+                                    ? 'Administrador'
+                                    : 'Usuário Comum',
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
                         </div>
                       </div>
                     </div>

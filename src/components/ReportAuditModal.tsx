@@ -236,7 +236,17 @@ export const ReportAuditModal: React.FC<ReportAuditModalProps> = ({
                             {rev.actor_name || 'Não identificado'}
                           </strong>{' '}
                           <span className="text-slate-500">
-                            ({rev.actor_role === 'supervisor' ? 'Supervisor' : 'LT'})
+                            (
+                            {rev.actor_role === 'superadmin'
+                              ? 'Superadministrador'
+                              : rev.actor_role === 'admin'
+                                ? 'Administrador'
+                                : rev.actor_role === 'user'
+                                  ? 'Usuário Comum'
+                                  : rev.actor_role === 'supervisor'
+                                    ? 'Supervisor'
+                                    : 'LT'}
+                            )
                           </span>
                         </div>
                       </div>

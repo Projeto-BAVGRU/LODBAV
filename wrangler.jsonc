@@ -13,10 +13,7 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
-  // Apenas variáveis públicas vão em "vars".
-  // Configure SUPABASE_SERVICE_ROLE_KEY como Secret criptografado no painel da Cloudflare
-  // (Settings -> Variables and Secrets -> Type: Secret) para nunca expor a chave no repositório.
-  "vars": {
-    "SUPABASE_URL": "https://mbsmivrsytexwroyjaiw.supabase.co"
-  }
+  // Preserva automaticamente todas as variáveis e secrets configurados no painel da Cloudflare
+  // a cada push no GitHub (evita que o deploy apague ou sobrescreva SUPABASE_URL e chaves).
+  "keep_vars": true
 }

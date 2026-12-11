@@ -1,5 +1,5 @@
 import { readSheet } from 'read-excel-file/browser';
-import type { CatalogEntityKey } from '../types/report';
+import type { AccessProfile, CatalogEntityKey } from '../types/report';
 
 export interface ParsedImportRow {
   rowNumber: number;
@@ -45,6 +45,31 @@ function parseBooleanStatus(raw: string): boolean {
     return false;
   }
   return true;
+}
+
+function parseAccessProfileCell(raw: string): {
+  valid: boolean;
+  value: AccessProfile;
+  label: string;
+} {
+  if (!raw) return { valid: true, value: 'user', label: 'Usuário Comum' };
+  const n = normalizeHeader(raw);
+  if (n === 'superadmin' || n === 'superadministrador') {
+    return { valid: true, value: 'superadmin', label: 'Superadministrador' };
+  }
+  if (n === 'admin' || n === 'administrador' || n === 'adm') {
+    return { valid: true, value: 'admin', label: 'Administrador' };
+  }
+  if (
+    n === 'user' ||
+    n === 'usuario' ||
+    n === 'usuariocomum' ||
+    n === 'comum' ||
+    n === 'padrao'
+  ) {
+    return { valid: true, value: 'user', label: 'Usuário Comum' };
+  }
+  return { valid: false, value: 'user', label: raw };
 }
 
 function detectCsvDelimiter(text: string): ',' | ';' {
@@ -129,13 +154,21 @@ async function extractRawMatrix(file: File): Promise<string[][]> {
   );
 }
 
-function findColumnIndex(headers: string[], aliases: string[]): number {
+function findColumnIndex(
+  headers: string[],
+  aliases: string[],
+  excludeIndices: number[] = []
+): number {
   for (const alias of aliases) {
-    const idx = headers.findIndex((h) => h === alias);
+    const idx = headers.findIndex(
+      (h, i) => !excludeIndices.includes(i) && h === alias
+    );
     if (idx !== -1) return idx;
   }
   for (const alias of aliases) {
-    const idx = headers.findIndex((h) => h.includes(alias));
+    const idx = headers.findIndex(
+      (h, i) => !excludeIndices.includes(i) && h.includes(alias)
+    );
     if (idx !== -1) return idx;
   }
   return -1;
@@ -181,6 +214,10 @@ export async function parseCatalogSpreadsheet(
   const firstRowHeaders = matrix[0].map((cell) => normalizeHeader(cell));
   const knownHeaderWords = [
     'nome',
+    'nomedeguerra',
+    'nomecompleto',
+    'iso',
+    'perfil',
     'colaborador',
     'supervisor',
     'lider',
@@ -217,65 +254,84 @@ export async function parseCatalogSpreadsheet(
   dataRows.forEach((cols, index) => {
     const rowNumber = hasHeaderRow ? index + 2 : index + 1;
 
-    if (entity === 'supervisors' || entity === 'lts') {
-      const nameIdx = hasHeaderRow
-        ? findColumnIndex(headers, ['nome', 'supervisor', 'lider', 'lt', 'usuario', 'membro'])
-        : 0;
-      const pinIdx = hasHeaderRow
-        ? findColumnIndex(headers, ['pin', 'senha', 'codigo', 'acesso'])
+    if (entity === 'collaborators') {
+      const fullNameIdx = hasHeaderRow
+        ? findColumnIndex(headers, ['nomecompleto', 'fullname', 'completo'])
         : 1;
+      const warNameIdx = hasHeaderRow
+        ? findColumnIndex(
+            headers,
+            [
+              'nomedeguerra',
+              'guerra',
+              'apelido',
+              'nome',
+              'colaborador',
+              'operador',
+              'funcionario',
+              'membro',
+              'supervisor',
+            ],
+            fullNameIdx >= 0 ? [fullNameIdx] : []
+          )
+        : 0;
+      const isoIdx = hasHeaderRow
+        ? findColumnIndex(headers, ['iso', 'codigoiso', 'matricula'])
+        : 2;
+      const roleIdx = hasHeaderRow
+        ? findColumnIndex(headers, ['funcao', 'cargo', 'setor', 'area'])
+        : 3;
+      const profileIdx = hasHeaderRow
+        ? findColumnIndex(headers, ['perfildeacesso', 'perfil', 'acesso', 'nivel', 'role'])
+        : 4;
+      const pinIdx = hasHeaderRow
+        ? findColumnIndex(headers, ['pin', 'senha'])
+        : 5;
       const statusIdx = hasHeaderRow
         ? findColumnIndex(headers, ['status', 'ativo', 'situacao'])
-        : 2;
+        : 6;
 
-      const nome = cleanCell(cols[nameIdx >= 0 ? nameIdx : 0], 120);
-      const pinRaw = cleanCell(cols[pinIdx >= 0 ? pinIdx : 1], 10).replace(/\D/g, '');
+      const nome = cleanCell(cols[warNameIdx >= 0 ? warNameIdx : 0], 120);
+      const nomeCompleto = fullNameIdx >= 0 ? cleanCell(cols[fullNameIdx], 160) : '';
+      const isoRaw = isoIdx >= 0 ? cleanCell(cols[isoIdx], 16) : '';
+      const funcao = roleIdx >= 0 ? cleanCell(cols[roleIdx], 80) : '';
+      const profileStr = profileIdx >= 0 ? cleanCell(cols[profileIdx], 40) : '';
+      const profileParsed = parseAccessProfileCell(profileStr);
+      const pinRaw = pinIdx >= 0 ? cleanCell(cols[pinIdx], 10).replace(/\D/g, '') : '';
       const statusStr = statusIdx >= 0 ? cleanCell(cols[statusIdx], 20) : '';
       const ativo = parseBooleanStatus(statusStr);
 
       let error: string | undefined;
       if (nome.length < 2) {
-        error = 'Nome inválido';
+        error = 'Nome de guerra inválido';
+      } else if (isoRaw && !/^\d{4}$/.test(isoRaw)) {
+        error = 'ISO deve ter exatamente 4 dígitos numéricos';
+      } else if (!profileParsed.valid) {
+        error = `Perfil inválido: "${profileStr}"`;
       } else if (pinRaw && !/^\d{4}$/.test(pinRaw)) {
-        error = 'PIN deve ter 4 dígitos';
-      } else if (!pinRaw) {
-        error = 'PIN de 4 dígitos obrigatório para novos cadastros';
+        error = 'PIN deve ter 4 dígitos numéricos';
       }
 
+      const secondaryParts = [
+        isoRaw ? `ISO ${isoRaw}` : null,
+        funcao || null,
+        profileParsed.label,
+        pinRaw ? 'PIN ••••' : null,
+      ].filter(Boolean);
+
       parsed.push({
         rowNumber,
-        data: { nome, pin: pinRaw, ativo },
-        displayPrimary: nome || '—',
-        displaySecondary: pinRaw ? '••••' : 'Sem PIN',
-        displayTertiary: ativo ? 'Ativo' : 'Inativo',
-        valid: !error,
-        error,
-      });
-      return;
-    }
-
-    if (entity === 'collaborators') {
-      const nameIdx = hasHeaderRow
-        ? findColumnIndex(headers, ['nome', 'colaborador', 'operador', 'funcionario'])
-        : 0;
-      const roleIdx = hasHeaderRow
-        ? findColumnIndex(headers, ['funcao', 'cargo', 'setor', 'area'])
-        : 1;
-      const statusIdx = hasHeaderRow
-        ? findColumnIndex(headers, ['status', 'ativo', 'situacao'])
-        : 2;
-
-      const nome = cleanCell(cols[nameIdx >= 0 ? nameIdx : 0], 120);
-      const funcao = roleIdx >= 0 ? cleanCell(cols[roleIdx], 80) : '';
-      const statusStr = statusIdx >= 0 ? cleanCell(cols[statusIdx], 20) : '';
-      const ativo = parseBooleanStatus(statusStr);
-
-      const error = nome.length < 2 ? 'Nome inválido' : undefined;
-      parsed.push({
-        rowNumber,
-        data: { nome, funcao, ativo },
-        displayPrimary: nome || '—',
-        displaySecondary: funcao || '—',
+        data: {
+          nome,
+          nomeCompleto,
+          iso: isoRaw || null,
+          funcao,
+          ...(profileStr ? { accessProfile: profileParsed.value } : {}),
+          ...(pinRaw ? { pin: pinRaw } : {}),
+          ativo,
+        },
+        displayPrimary: nomeCompleto ? `${nome} (${nomeCompleto})` : nome || '—',
+        displaySecondary: secondaryParts.join(' · ') || '—',
         displayTertiary: ativo ? 'Ativo' : 'Inativo',
         valid: !error,
         error,
@@ -315,7 +371,8 @@ export async function parseCatalogSpreadsheet(
           ativo,
         },
         displayPrimary: parts.codigo || '—',
-        displaySecondary: categoria || (parts.prefixo ? `Prefixo ${parts.prefixo}` : '—'),
+        displaySecondary:
+          categoria || (parts.prefixo ? `Prefixo ${parts.prefixo}` : '—'),
         displayTertiary: ativo ? 'Ativo' : 'Inativo',
         valid: !error,
         error,
@@ -362,17 +419,13 @@ export async function parseCatalogSpreadsheet(
 
 export function downloadCatalogCsvTemplate(entity: CatalogEntityKey): void {
   const templates: Record<CatalogEntityKey, { filename: string; content: string }> = {
-    supervisors: {
-      filename: 'modelo_supervisores.csv',
-      content: 'Nome;PIN;Status\nCarlos Silva;1234;Ativo\nMarina Costa;4321;Ativo\n',
-    },
-    lts: {
-      filename: 'modelo_lideres_turno.csv',
-      content: 'Nome;PIN;Status\nAnderson Souza;2580;Ativo\nRafael Oliveira;3690;Ativo\n',
-    },
     collaborators: {
       filename: 'modelo_colaboradores.csv',
-      content: 'Nome;Funcao;Status\nAnderson Lima;Operador de Abastecimento;Ativo\nAnderson Pereira;Operador de Pista;Ativo\n',
+      content:
+        'Nome de Guerra;Nome Completo;ISO;Funcao;Perfil de Acesso;PIN;Status\n' +
+        'Horácio;Horácio Oliveira;0101;Supervisor;Superadministrador;1234;Ativo\n' +
+        'Anderson;Anderson Souza;0204;Líder de Turno (LT);Administrador;2580;Ativo\n' +
+        'Rafael;Rafael Lima;0318;Operador de Abastecimento;Usuário Comum;;Ativo\n',
     },
     fleets: {
       filename: 'modelo_frotas.csv',
@@ -380,7 +433,8 @@ export function downloadCatalogCsvTemplate(entity: CatalogEntityKey): void {
     },
     islands: {
       filename: 'modelo_ilhas.csv',
-      content: 'Numero;Descricao;Status\n01;Ilha 01 - Pátio Principal;Ativo\n02;Ilha 02 - Pátio Principal;Ativo\n',
+      content:
+        'Numero;Descricao;Status\n01;Ilha 01 - Pátio Principal;Ativo\n02;Ilha 02 - Pátio Principal;Ativo\n',
     },
   };
 

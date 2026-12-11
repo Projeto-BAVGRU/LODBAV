@@ -28,7 +28,6 @@ import type {
 import { formatDateBR, parseShiftPeriod } from '../utils/formatReport';
 import { dbRowToShiftReportForm, formatDateTimeBR } from '../utils/reportMapper';
 import { ActionReasonModal } from './ActionReasonModal';
-import { PersonAvatar } from './PersonAvatar';
 import { ReportAuditModal } from './ReportAuditModal';
 import { ReportDocumentModal } from './ReportDocumentModal';
 
@@ -123,7 +122,7 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
   } | null>(null);
   const [submittingAction, setSubmittingAction] = useState(false);
 
-  const canManageDeleted = isGuest || currentUser.role === 'supervisor';
+  const canManageDeleted = isGuest || currentUser.role === 'superadmin';
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -702,28 +701,20 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
                     </td>
 
                     {/* Supervisão / LT / Editor */}
-                    <td className="p-0 pr-3 align-middle border-r border-slate-100 min-w-[215px]">
-                      <div className="flex items-stretch min-h-[56px] gap-2.5">
-                        <PersonAvatar
-                          name={row.editor || row.editor_lt || row.supervisao || 'Turno'}
-                          size="full"
-                          shape="square"
-                          className="w-12 h-auto self-stretch"
-                        />
-                        <div className="min-w-0 flex flex-col justify-center py-2 text-xs leading-snug space-y-0.5">
-                          <div className="text-slate-900 truncate">
-                            <span className="text-slate-500 font-medium">Sup.:</span>{' '}
-                            <span className="font-semibold">{row.supervisao || '—'}</span>
-                          </div>
-                          <div className="text-slate-700 truncate">
-                            <span className="text-slate-500">LT:</span> {row.editor_lt || '—'}
-                            {row.editor ? (
-                              <>
-                                <span className="text-slate-300 mx-1">·</span>
-                                <span className="text-slate-500">Ed.:</span> {row.editor}
-                              </>
-                            ) : null}
-                          </div>
+                    <td className="py-2.5 px-3 align-top border-r border-slate-100 min-w-[215px]">
+                      <div className="min-w-0 text-xs leading-snug space-y-0.5">
+                        <div className="text-slate-900 truncate">
+                          <span className="text-slate-500 font-medium">Sup.:</span>{' '}
+                          <span className="font-semibold">{row.supervisao || '—'}</span>
+                        </div>
+                        <div className="text-slate-700 truncate">
+                          <span className="text-slate-500">LT:</span> {row.editor_lt || '—'}
+                          {row.editor ? (
+                            <>
+                              <span className="text-slate-300 mx-1">·</span>
+                              <span className="text-slate-500">Ed.:</span> {row.editor}
+                            </>
+                          ) : null}
                         </div>
                       </div>
                     </td>

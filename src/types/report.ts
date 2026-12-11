@@ -173,29 +173,30 @@ export interface ReportsRegistryCounts {
 }
 
 // ============================================================================
-// Governança, Acesso por PIN e Catálogos Mestres
+// Governança, Acesso por PIN e Catálogos Mestres Unificados
 // ============================================================================
 
-export type MemberRole = 'supervisor' | 'lt';
+export type AccessProfile = 'superadmin' | 'admin' | 'user';
 
-export type CatalogEntityKey =
-  | 'supervisors'
-  | 'lts'
-  | 'collaborators'
-  | 'fleets'
-  | 'islands';
+export type MemberRole = AccessProfile | 'supervisor' | 'lt';
+
+export type CatalogEntityKey = 'collaborators' | 'fleets' | 'islands';
 
 export interface AuthUser {
   id: string;
   nome: string;
-  role: MemberRole;
+  nomeCompleto?: string;
+  iso?: string | null;
+  funcao: string;
+  role: AccessProfile;
   avatarUrl: string | null;
 }
 
 export interface PublicLoginMember {
   id: string;
   nome: string;
-  role: MemberRole;
+  funcao: string;
+  role: AccessProfile;
   avatarUrl: string | null;
 }
 
@@ -207,20 +208,14 @@ export interface AuthStatusResponse {
   error?: string;
 }
 
-export interface CatalogMember {
-  id: string;
-  nome: string;
-  role: MemberRole;
-  avatarUrl: string | null;
-  ativo: boolean;
-  createdAt?: string;
-  updatedAt?: string;
-}
-
 export interface CatalogCollaborator {
   id: string;
-  nome: string;
-  funcao: string;
+  nome: string; // Nome de guerra
+  nomeCompleto: string;
+  iso: string | null; // 4 dígitos numéricos somente
+  funcao: string; // Cargo operacional (Supervisor, LT, Operador, etc.)
+  accessProfile: AccessProfile; // superadmin | admin | user
+  hasPin: boolean;
   avatarUrl: string | null;
   ativo: boolean;
   createdAt?: string;
@@ -248,8 +243,6 @@ export interface CatalogIsland {
 }
 
 export interface CatalogBundle {
-  supervisors: CatalogMember[];
-  lts: CatalogMember[];
   collaborators: CatalogCollaborator[];
   fleets: CatalogFleet[];
   islands: CatalogIsland[];

@@ -29,33 +29,24 @@ const ENTITY_META: Record<
   CatalogEntityKey,
   { title: string; columnsHint: string; col1: string; col2: string }
 > = {
-  supervisors: {
-    title: 'Supervisores',
-    columnsHint: 'Colunas esperadas: Nome, PIN (4 dígitos) e Status (opcional)',
-    col1: 'Nome',
-    col2: 'PIN',
-  },
-  lts: {
-    title: "Líderes de Turno (LT's)",
-    columnsHint: 'Colunas esperadas: Nome, PIN (4 dígitos) e Status (opcional)',
-    col1: 'Nome',
-    col2: 'PIN',
-  },
   collaborators: {
     title: 'Colaboradores',
-    columnsHint: 'Colunas esperadas: Nome, Função (opcional) e Status (opcional)',
-    col1: 'Nome',
-    col2: 'Função',
+    columnsHint:
+      'Colunas: Nome de Guerra, Nome Completo, ISO (4 dígitos), Função, Perfil de Acesso, PIN e Status',
+    col1: 'Nome de Guerra / Completo',
+    col2: 'ISO · Função · Perfil',
   },
   fleets: {
     title: 'Frotas',
-    columnsHint: 'Colunas esperadas: Código (ex.: SRV-2125), Categoria (opcional) e Status',
+    columnsHint:
+      'Colunas esperadas: Código (ex.: SRV-2125), Categoria (opcional) e Status',
     col1: 'Código',
     col2: 'Categoria',
   },
   islands: {
     title: 'Ilhas',
-    columnsHint: 'Colunas esperadas: Número (ex.: 01), Descrição (opcional) e Status',
+    columnsHint:
+      'Colunas esperadas: Número (ex.: 01), Descrição (opcional) e Status',
     col1: 'Nº da Ilha',
     col2: 'Descrição',
   },

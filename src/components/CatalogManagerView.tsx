@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AccessProfile,
   AuthUser,
   BatchImportResult,
   CatalogBundle,
@@ -20,7 +21,6 @@ import type {
   CatalogEntityKey,
   CatalogFleet,
   CatalogIsland,
-  CatalogMember,
 } from '../types/report';
 import { PersonAvatar } from './PersonAvatar';
 import { CatalogItemModal, type AnyCatalogItem } from './CatalogItemModal';
@@ -38,12 +38,16 @@ interface CatalogManagerViewProps {
 }
 
 const TABS: { key: CatalogEntityKey; label: string; addLabel: string }[] = [
-  { key: 'supervisors', label: 'Supervisores', addLabel: 'Novo Supervisor' },
-  { key: 'lts', label: "LT's", addLabel: 'Novo LT' },
   { key: 'collaborators', label: 'Colaboradores', addLabel: 'Novo Colaborador' },
   { key: 'fleets', label: 'Frotas', addLabel: 'Nova Frota' },
   { key: 'islands', label: 'Ilhas', addLabel: 'Nova Ilha' },
 ];
+
+export function formatAccessProfileLabel(profile: AccessProfile): string {
+  if (profile === 'superadmin') return 'Superadministrador';
+  if (profile === 'admin') return 'Administrador';
+  return 'Usuário Comum';
+}
 
 function normalizeSearch(s: string): string {
   return s
@@ -51,6 +55,13 @@ function normalizeSearch(s: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .trim();
+}
+
+function parseGuestProfile(raw: unknown): AccessProfile {
+  const s = normalizeSearch(String(raw || ''));
+  if (s.includes('super')) return 'superadmin';
+  if (s === 'admin' || s === 'administrador' || s === 'adm') return 'admin';
+  return 'user';
 }
 
 function splitFleetCodeLocal(rawCode: string): {
@@ -80,7 +91,7 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
   onCatalogChanged,
   onNotify,
 }) => {
-  const [activeTab, setActiveTab] = useState<CatalogEntityKey>('supervisors');
+  const [activeTab, setActiveTab] = useState<CatalogEntityKey>('collaborators');
   const [items, setItems] = useState<AnyCatalogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -93,10 +104,22 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyRowId, setBusyRowId] = useState<string | null>(null);
 
-  const canEditCurrentTab =
-    isGuest ||
-    currentUser.role === 'supervisor' ||
-    (activeTab !== 'supervisors' && activeTab !== 'lts');
+  const effectiveRole: AccessProfile = isGuest ? 'superadmin' : currentUser.role;
+  const isSuperAdmin = effectiveRole === 'superadmin';
+  const canModifyCatalog = effectiveRole === 'superadmin' || effectiveRole === 'admin';
+  const canDeleteCatalog = isSuperAdmin;
+
+  const canEditRow = useCallback(
+    (item: AnyCatalogItem): boolean => {
+      if (!canModifyCatalog) return false;
+      if (isSuperAdmin) return true;
+      if (activeTab === 'collaborators') {
+        return (item as CatalogCollaborator).accessProfile === 'user';
+      }
+      return true;
+    },
+    [canModifyCatalog, isSuperAdmin, activeTab]
+  );
 
   const fetchTabItems = useCallback(
     async (tab: CatalogEntityKey) => {
@@ -146,28 +169,30 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
 
     onGuestCatalogChange((prev) => {
       const id = editingId ?? crypto.randomUUID();
-      if (activeTab === 'supervisors' || activeTab === 'lts') {
-        const nextItem: CatalogMember = {
-          id,
-          nome: String(payload.nome || '').trim(),
-          role: activeTab === 'supervisors' ? 'supervisor' : 'lt',
-          avatarUrl: null,
-          ativo,
-        };
-        const list = prev[activeTab];
-        return {
-          ...prev,
-          [activeTab]: editingId
-            ? list.map((x) => (x.id === editingId ? nextItem : x))
-            : [...list, nextItem],
-        };
-      }
       if (activeTab === 'collaborators') {
+        const existing = editingId
+          ? prev.collaborators.find((x) => x.id === editingId)
+          : undefined;
+        const accessProfile = parseGuestProfile(
+          payload.accessProfile ?? existing?.accessProfile ?? 'user'
+        );
+        const pinProvided = typeof payload.pin === 'string' && payload.pin.trim() !== '';
+        const clearPin = payload.clearPin === true;
+        const hasPin = pinProvided
+          ? true
+          : clearPin
+            ? false
+            : existing?.hasPin ?? accessProfile !== 'user';
+        const rawIso = String(payload.iso ?? '').replace(/\D/g, '');
         const nextItem: CatalogCollaborator = {
           id,
           nome: String(payload.nome || '').trim(),
+          nomeCompleto: String(payload.nomeCompleto || '').trim(),
+          iso: /^\d{4}$/.test(rawIso) ? rawIso : null,
           funcao: String(payload.funcao || '').trim(),
-          avatarUrl: null,
+          accessProfile,
+          hasPin,
+          avatarUrl: (payload.avatarUrl as string | null | undefined) ?? existing?.avatarUrl ?? null,
           ativo,
         };
         return {
@@ -224,35 +249,6 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
     if (!onGuestCatalogChange || !guestCatalog) return result;
 
     onGuestCatalogChange((prev) => {
-      if (activeTab === 'supervisors' || activeTab === 'lts') {
-        const list = [...prev[activeTab]];
-        for (const row of rows) {
-          const nome = String(row.nome || '').trim();
-          if (nome.length < 2) {
-            result.skipped++;
-            continue;
-          }
-          const idx = list.findIndex(
-            (x) => normalizeSearch(x.nome) === normalizeSearch(nome)
-          );
-          const item: CatalogMember = {
-            id: idx >= 0 ? list[idx].id : crypto.randomUUID(),
-            nome,
-            role: activeTab === 'supervisors' ? 'supervisor' : 'lt',
-            avatarUrl: null,
-            ativo: row.ativo === undefined ? true : Boolean(row.ativo),
-          };
-          if (idx >= 0) {
-            list[idx] = item;
-            result.updated++;
-          } else {
-            list.push(item);
-            result.created++;
-          }
-        }
-        return { ...prev, [activeTab]: list };
-      }
-
       if (activeTab === 'collaborators') {
         const list = [...prev.collaborators];
         for (const row of rows) {
@@ -264,11 +260,21 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
           const idx = list.findIndex(
             (x) => normalizeSearch(x.nome) === normalizeSearch(nome)
           );
+          const existing = idx >= 0 ? list[idx] : undefined;
+          const rawIso = String(row.iso ?? '').replace(/\D/g, '');
+          const accessProfile = row.accessProfile
+            ? parseGuestProfile(row.accessProfile)
+            : existing?.accessProfile ?? 'user';
+          const pinProvided = typeof row.pin === 'string' && /^\d{4}$/.test(row.pin.trim());
           const item: CatalogCollaborator = {
-            id: idx >= 0 ? list[idx].id : crypto.randomUUID(),
+            id: existing ? existing.id : crypto.randomUUID(),
             nome,
-            funcao: String(row.funcao || '').trim(),
-            avatarUrl: null,
+            nomeCompleto: String(row.nomeCompleto || existing?.nomeCompleto || '').trim(),
+            iso: /^\d{4}$/.test(rawIso) ? rawIso : existing?.iso ?? null,
+            funcao: String(row.funcao || existing?.funcao || '').trim(),
+            accessProfile,
+            hasPin: pinProvided || existing?.hasPin || accessProfile !== 'user',
+            avatarUrl: existing?.avatarUrl ?? null,
             ativo: row.ativo === undefined ? true : Boolean(row.ativo),
           };
           if (idx >= 0) {
@@ -348,15 +354,14 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
     if (!q) return items;
 
     return items.filter((item) => {
-      if (activeTab === 'supervisors' || activeTab === 'lts') {
-        const m = item as CatalogMember;
-        return normalizeSearch(m.nome).includes(q);
-      }
       if (activeTab === 'collaborators') {
         const c = item as CatalogCollaborator;
         return (
           normalizeSearch(c.nome).includes(q) ||
-          normalizeSearch(c.funcao).includes(q)
+          normalizeSearch(c.nomeCompleto).includes(q) ||
+          normalizeSearch(c.iso || '').includes(q) ||
+          normalizeSearch(c.funcao).includes(q) ||
+          normalizeSearch(formatAccessProfileLabel(c.accessProfile)).includes(q)
         );
       }
       if (activeTab === 'fleets') {
@@ -377,7 +382,7 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
   }, [items, searchTerm, activeTab]);
 
   const handleToggleActive = async (item: AnyCatalogItem) => {
-    if (!canEditCurrentTab) return;
+    if (!canEditRow(item)) return;
     if (isGuest && onGuestCatalogChange) {
       onGuestCatalogChange((prev) => ({
         ...prev,
@@ -387,7 +392,9 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
       }));
       onNotify(
         'success',
-        !item.ativo ? 'Cadastro reativado (modo convidado).' : 'Cadastro inativado (modo convidado).'
+        !item.ativo
+          ? 'Cadastro reativado (modo convidado).'
+          : 'Cadastro inativado (modo convidado).'
       );
       return;
     }
@@ -424,7 +431,7 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
   };
 
   const handleDelete = async (id: string) => {
-    if (!canEditCurrentTab) return;
+    if (!canDeleteCatalog) return;
     if (isGuest && onGuestCatalogChange) {
       onGuestCatalogChange((prev) => ({
         ...prev,
@@ -462,6 +469,19 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
 
   const activeTabMeta = TABS.find((t) => t.key === activeTab) ?? TABS[0];
   const activeCount = items.filter((i) => i.ativo).length;
+
+  const colSpanCount =
+    activeTab === 'collaborators'
+      ? canModifyCatalog
+        ? 9
+        : 8
+      : activeTab === 'fleets'
+        ? canModifyCatalog
+          ? 7
+          : 6
+        : canModifyCatalog
+          ? 5
+          : 4;
 
   useEffect(() => {
     onStatsChange?.({
@@ -507,7 +527,11 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder={`Filtrar ${activeTabMeta.label.toLowerCase()}...`}
+            placeholder={
+              activeTab === 'collaborators'
+                ? 'Filtrar por nome de guerra, nome completo, ISO ou função...'
+                : `Filtrar ${activeTabMeta.label.toLowerCase()}...`
+            }
             className="w-full pl-8 pr-8 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700"
           />
           {searchTerm && (
@@ -523,10 +547,17 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          {!canEditCurrentTab && (
+          {!canModifyCatalog && (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 mr-1">
               <Lock className="w-3.5 h-3.5 text-slate-400" />
-              Somente Supervisores editam acessos
+              Somente visualização (Usuário Comum)
+            </span>
+          )}
+
+          {canModifyCatalog && !isSuperAdmin && (
+            <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 mr-1">
+              <Lock className="w-3.5 h-3.5 text-slate-400" />
+              Exclusão e perfis restritos ao Superadministrador
             </span>
           )}
 
@@ -539,7 +570,7 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
 
-          {canEditCurrentTab && (
+          {canModifyCatalog && (
             <>
               <button
                 type="button"
@@ -582,27 +613,25 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                 #
               </th>
 
-              {(activeTab === 'supervisors' || activeTab === 'lts') && (
+              {activeTab === 'collaborators' && (
                 <>
-                  <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider border-r border-emerald-800/70">
-                    Membro (Avatar e Nome)
+                  <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider min-w-[190px] border-r border-emerald-800/70">
+                    Foto / Nome de Guerra
+                  </th>
+                  <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider min-w-[200px] border-r border-emerald-800/70">
+                    Nome Completo
+                  </th>
+                  <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider w-24 border-r border-emerald-800/70">
+                    ISO
+                  </th>
+                  <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider min-w-[160px] border-r border-emerald-800/70">
+                    Função
                   </th>
                   <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider w-44 border-r border-emerald-800/70">
                     Perfil de Acesso
                   </th>
-                  <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider w-28 border-r border-emerald-800/70">
+                  <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider w-20 border-r border-emerald-800/70">
                     PIN
-                  </th>
-                </>
-              )}
-
-              {activeTab === 'collaborators' && (
-                <>
-                  <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider border-r border-emerald-800/70">
-                    Colaborador (Avatar e Nome)
-                  </th>
-                  <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider border-r border-emerald-800/70">
-                    Função / Setor
                   </th>
                 </>
               )}
@@ -635,12 +664,12 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                 </>
               )}
 
-              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider w-28 border-r border-emerald-800/70">
+              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider w-24 border-r border-emerald-800/70">
                 Status
               </th>
 
-              {canEditCurrentTab && (
-                <th className="py-2.5 pl-3 pr-4 sm:pr-6 text-[11px] font-semibold uppercase tracking-wider text-right w-40">
+              {canModifyCatalog && (
+                <th className="py-2.5 pl-3 pr-4 sm:pr-6 text-[11px] font-semibold uppercase tracking-wider text-right w-36">
                   Ações
                 </th>
               )}
@@ -651,26 +680,20 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
             {loading ? (
               Array.from({ length: 6 }).map((_, idx) => (
                 <tr key={idx} className="h-10">
-                  <td
-                    colSpan={activeTab === 'fleets' ? 7 : activeTab === 'supervisors' || activeTab === 'lts' ? 6 : 5}
-                    className="px-4 sm:px-6 py-2.5"
-                  >
+                  <td colSpan={colSpanCount} className="px-4 sm:px-6 py-2.5">
                     <div className="h-3.5 bg-slate-100 rounded w-full animate-pulse" />
                   </td>
                 </tr>
               ))
             ) : filteredItems.length === 0 ? (
               <tr>
-                <td
-                  colSpan={activeTab === 'fleets' ? 7 : activeTab === 'supervisors' || activeTab === 'lts' ? 6 : 5}
-                  className="py-16 px-4 text-center"
-                >
+                <td colSpan={colSpanCount} className="py-16 px-4 text-center">
                   <p className="text-sm font-medium text-slate-600">
                     {searchTerm
                       ? `Nenhum registro encontrado para "${searchTerm}".`
                       : `Nenhum item cadastrado em ${activeTabMeta.label}.`}
                   </p>
-                  {canEditCurrentTab && !searchTerm && (
+                  {canModifyCatalog && !searchTerm && (
                     <div className="mt-3 flex items-center justify-center gap-2">
                       <button
                         type="button"
@@ -699,7 +722,13 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
               filteredItems.map((item, idx) => {
                 const isBusy = busyRowId === item.id;
                 const isConfirming = confirmDeleteId === item.id;
-                const rowMuted = !item.ativo ? 'bg-slate-50/70 text-slate-400' : 'text-slate-800';
+                const rowMuted = !item.ativo
+                  ? 'bg-slate-50/70 text-slate-400'
+                  : 'text-slate-800';
+                const rowEditable = canEditRow(item);
+                const rowDeletable =
+                  canDeleteCatalog &&
+                  !(activeTab === 'collaborators' && item.id === currentUser.id);
 
                 return (
                   <tr
@@ -710,40 +739,15 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                       {idx + 1}
                     </td>
 
-                    {(activeTab === 'supervisors' || activeTab === 'lts') && (() => {
-                      const m = item as CatalogMember;
-                      return (
-                        <>
-                          <td className="p-0 pr-3 h-10 border-r border-slate-200/70">
-                            <div className="flex items-stretch h-10 gap-2.5 min-w-0">
-                              <PersonAvatar
-                                name={m.nome}
-                                avatarUrl={m.avatarUrl}
-                                size="md"
-                                shape="square"
-                                className="h-full w-10"
-                              />
-                              <span
-                                className={`flex items-center font-medium truncate ${
-                                  m.ativo ? 'text-slate-900' : 'text-slate-400 line-through'
-                                }`}
-                              >
-                                {m.nome}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="py-1.5 px-3 text-xs text-slate-600 border-r border-slate-200/70 whitespace-nowrap">
-                            {m.role === 'supervisor' ? 'Supervisor' : 'Líder de Turno (LT)'}
-                          </td>
-                          <td className="py-1.5 px-3 font-mono-report text-xs text-slate-500 tracking-widest border-r border-slate-200/70">
-                            ••••
-                          </td>
-                        </>
-                      );
-                    })()}
-
                     {activeTab === 'collaborators' && (() => {
                       const c = item as CatalogCollaborator;
+                      const profileColor =
+                        c.accessProfile === 'superadmin'
+                          ? 'text-emerald-900 font-semibold'
+                          : c.accessProfile === 'admin'
+                            ? 'text-slate-800 font-semibold'
+                            : 'text-slate-500 font-normal';
+
                       return (
                         <>
                           <td className="p-0 pr-3 h-10 border-r border-slate-200/70">
@@ -757,15 +761,31 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                               />
                               <span
                                 className={`flex items-center font-medium truncate ${
-                                  c.ativo ? 'text-slate-900' : 'text-slate-400 line-through'
+                                  c.ativo
+                                    ? 'text-slate-900'
+                                    : 'text-slate-400 line-through'
                                 }`}
                               >
                                 {c.nome}
                               </span>
                             </div>
                           </td>
-                          <td className="py-1.5 px-3 text-xs text-slate-600 border-r border-slate-200/70">
+                          <td className="py-1.5 px-3 text-xs text-slate-700 border-r border-slate-200/70">
+                            {c.nomeCompleto || <span className="text-slate-300">—</span>}
+                          </td>
+                          <td className="py-1.5 px-3 font-mono-report text-xs font-semibold tabular-nums text-slate-700 border-r border-slate-200/70 whitespace-nowrap">
+                            {c.iso || <span className="text-slate-300 font-normal">—</span>}
+                          </td>
+                          <td className="py-1.5 px-3 text-xs text-slate-700 border-r border-slate-200/70">
                             {c.funcao || <span className="text-slate-300">—</span>}
+                          </td>
+                          <td
+                            className={`py-1.5 px-3 text-xs border-r border-slate-200/70 whitespace-nowrap ${profileColor}`}
+                          >
+                            {formatAccessProfileLabel(c.accessProfile)}
+                          </td>
+                          <td className="py-1.5 px-3 font-mono-report text-xs text-slate-500 tracking-widest border-r border-slate-200/70 whitespace-nowrap">
+                            {c.hasPin ? '••••' : <span className="text-slate-300 tracking-normal">—</span>}
                           </td>
                         </>
                       );
@@ -801,7 +821,9 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                         <>
                           <td
                             className={`py-1.5 px-3 font-mono-report font-semibold tabular-nums border-r border-slate-200/70 whitespace-nowrap ${
-                              isl.ativo ? 'text-slate-900' : 'text-slate-400 line-through'
+                              isl.ativo
+                                ? 'text-slate-900'
+                                : 'text-slate-400 line-through'
                             }`}
                           >
                             {isl.numero}
@@ -822,10 +844,17 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                       )}
                     </td>
 
-                    {canEditCurrentTab && (
+                    {canModifyCatalog && (
                       <td className="py-1.5 pl-3 pr-4 sm:pr-6 whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1">
-                          {isConfirming ? (
+                          {!rowEditable ? (
+                            <span
+                              title="Apenas Superadministradores podem alterar este perfil"
+                              className="inline-flex items-center gap-1 text-[11px] text-slate-400 pr-1"
+                            >
+                              <Lock className="w-3.5 h-3.5" />
+                            </span>
+                          ) : isConfirming ? (
                             <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
@@ -860,10 +889,23 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                               </button>
                               <button
                                 type="button"
-                                disabled={isBusy}
+                                disabled={
+                                  isBusy ||
+                                  (activeTab === 'collaborators' &&
+                                    item.id === currentUser.id &&
+                                    item.ativo)
+                                }
                                 onClick={() => void handleToggleActive(item)}
-                                title={item.ativo ? 'Inativar' : 'Reativar'}
-                                className={`p-1.5 rounded transition cursor-pointer ${
+                                title={
+                                  activeTab === 'collaborators' &&
+                                  item.id === currentUser.id &&
+                                  item.ativo
+                                    ? 'Você não pode inativar seu próprio usuário'
+                                    : item.ativo
+                                      ? 'Inativar'
+                                      : 'Reativar'
+                                }
+                                className={`p-1.5 rounded transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
                                   item.ativo
                                     ? 'text-slate-500 hover:text-amber-700 hover:bg-amber-50'
                                     : 'text-emerald-700 hover:bg-emerald-50'
@@ -871,10 +913,7 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                               >
                                 <Power className="w-3.5 h-3.5" />
                               </button>
-                              {!(
-                                (activeTab === 'supervisors' || activeTab === 'lts') &&
-                                item.id === currentUser.id
-                              ) && (
+                              {rowDeletable && (
                                 <button
                                   type="button"
                                   disabled={isBusy}
@@ -902,6 +941,7 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
         isOpen={itemModalOpen}
         entity={activeTab}
         editingItem={editingItem}
+        currentUserRole={effectiveRole}
         authToken={authToken}
         isGuest={isGuest}
         onGuestSave={handleGuestSave}

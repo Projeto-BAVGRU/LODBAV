@@ -10,17 +10,16 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AccessProfile,
   CatalogCollaborator,
   CatalogEntityKey,
   CatalogFleet,
   CatalogIsland,
-  CatalogMember,
 } from '../types/report';
 import { PersonAvatar } from './PersonAvatar';
 import { uploadCatalogAvatar } from '../utils/avatarImage';
 
 export type AnyCatalogItem =
-  | CatalogMember
   | CatalogCollaborator
   | CatalogFleet
   | CatalogIsland;
@@ -29,6 +28,7 @@ interface CatalogItemModalProps {
   isOpen: boolean;
   entity: CatalogEntityKey;
   editingItem: AnyCatalogItem | null;
+  currentUserRole: AccessProfile;
   authToken: string;
   isGuest?: boolean;
   onGuestSave?: (payload: Record<string, unknown>, editingId: string | null) => void;
@@ -37,31 +37,45 @@ interface CatalogItemModalProps {
 }
 
 const ENTITY_SINGULAR: Record<CatalogEntityKey, string> = {
-  supervisors: 'Supervisor',
-  lts: 'Líder de Turno (LT)',
   collaborators: 'Colaborador',
   fleets: 'Frota',
   islands: 'Ilha',
 };
 
+const ROLE_SUGGESTIONS = [
+  'Supervisor',
+  'Líder de Turno (LT)',
+  'Operador de Abastecimento',
+  'Operador de Pista',
+  'Operador de Hidrante',
+  'Mecânico',
+  'Auxiliar Operacional',
+];
+
 export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
   isOpen,
   entity,
   editingItem,
+  currentUserRole,
   authToken,
   isGuest = false,
   onGuestSave,
   onClose,
   onSaved,
 }) => {
-  const isPerson =
-    entity === 'supervisors' || entity === 'lts' || entity === 'collaborators';
-  const isMember = entity === 'supervisors' || entity === 'lts';
+  const isCollaborator = entity === 'collaborators';
   const isEditing = Boolean(editingItem);
+  const canManageAccess = isGuest || currentUserRole === 'superadmin';
+  const editingCollaborator =
+    isCollaborator && editingItem ? (editingItem as CatalogCollaborator) : null;
 
   const [nome, setNome] = useState('');
+  const [nomeCompleto, setNomeCompleto] = useState('');
+  const [iso, setIso] = useState('');
   const [funcao, setFuncao] = useState('');
+  const [accessProfile, setAccessProfile] = useState<AccessProfile>('user');
   const [pin, setPin] = useState('');
+  const [clearPin, setClearPin] = useState(false);
   const [showPin, setShowPin] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -81,11 +95,15 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
     if (!isOpen) return;
     setErrorMsg(null);
     setPin('');
+    setClearPin(false);
     setShowPin(false);
 
     if (!editingItem) {
       setNome('');
+      setNomeCompleto('');
+      setIso('');
       setFuncao('');
+      setAccessProfile('user');
       setAvatarUrl(null);
       setCodigo('');
       setCategoria('');
@@ -97,14 +115,13 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
 
     setAtivo(Boolean(editingItem.ativo));
 
-    if (entity === 'supervisors' || entity === 'lts') {
-      const m = editingItem as CatalogMember;
-      setNome(m.nome);
-      setAvatarUrl(m.avatarUrl ?? null);
-    } else if (entity === 'collaborators') {
+    if (entity === 'collaborators') {
       const c = editingItem as CatalogCollaborator;
       setNome(c.nome);
+      setNomeCompleto(c.nomeCompleto ?? '');
+      setIso(c.iso ?? '');
       setFuncao(c.funcao ?? '');
+      setAccessProfile(c.accessProfile ?? 'user');
       setAvatarUrl(c.avatarUrl ?? null);
     } else if (entity === 'fleets') {
       const f = editingItem as CatalogFleet;
@@ -118,6 +135,11 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
   }, [isOpen, entity, editingItem]);
 
   if (!isOpen) return null;
+
+  const isPrivilegedProfile =
+    accessProfile === 'admin' || accessProfile === 'superadmin';
+  const existingHasPin = Boolean(editingCollaborator?.hasPin);
+  const pinRequired = isPrivilegedProfile && (!isEditing || !existingHasPin);
 
   const handleAvatarFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -144,36 +166,47 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
 
     let payload: Record<string, unknown> = { ativo };
 
-    if (isMember) {
+    if (entity === 'collaborators') {
       if (nome.trim().length < 2) {
-        setErrorMsg('Informe um nome válido.');
+        setErrorMsg('Informe o nome de guerra do colaborador.');
         return;
       }
-      if (!isEditing && !/^\d{4}$/.test(pin)) {
-        setErrorMsg('Defina um PIN inicial de 4 dígitos numéricos.');
+      const cleanIso = iso.trim();
+      if (cleanIso !== '' && !/^\d{4}$/.test(cleanIso)) {
+        setErrorMsg('O código ISO deve conter exatamente 4 dígitos numéricos.');
         return;
       }
-      if (isEditing && pin && !/^\d{4}$/.test(pin)) {
-        setErrorMsg('O novo PIN deve conter exatamente 4 dígitos.');
-        return;
+
+      if (canManageAccess) {
+        if (pinRequired && !/^\d{4}$/.test(pin)) {
+          setErrorMsg(
+            'Perfis Administrador e Superadministrador exigem um PIN de 4 dígitos numéricos.'
+          );
+          return;
+        }
+        if (pin && !/^\d{4}$/.test(pin)) {
+          setErrorMsg('O PIN deve conter exatamente 4 dígitos numéricos.');
+          return;
+        }
       }
+
       payload = {
         nome: nome.trim(),
-        avatarUrl,
-        ativo,
-        ...(pin ? { pin } : {}),
-      };
-    } else if (entity === 'collaborators') {
-      if (nome.trim().length < 2) {
-        setErrorMsg('Informe o nome do colaborador.');
-        return;
-      }
-      payload = {
-        nome: nome.trim(),
+        nomeCompleto: nomeCompleto.trim(),
+        iso: cleanIso || null,
         funcao: funcao.trim(),
         avatarUrl,
         ativo,
       };
+
+      if (canManageAccess) {
+        payload.accessProfile = accessProfile;
+        if (pin) {
+          payload.pin = pin;
+        } else if (clearPin && accessProfile === 'user') {
+          payload.clearPin = true;
+        }
+      }
     } else if (entity === 'fleets') {
       if (!codigo.trim()) {
         setErrorMsg('Informe o código da frota (ex.: SRV-2125).');
@@ -247,10 +280,12 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
       aria-label={`${isEditing ? 'Editar' : 'Novo'} ${ENTITY_SINGULAR[entity]}`}
       className="fixed inset-0 z-50 bg-slate-950/55 flex items-center justify-center p-4 no-print"
     >
-      <div className="bg-white w-full max-w-md rounded-xl border border-slate-200 shadow-2xl overflow-hidden">
-        <div className="px-5 py-3.5 bg-emerald-900 text-white flex items-center justify-between">
+      <div className="bg-white w-full max-w-lg max-h-[92vh] rounded-xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
+        <div className="px-5 py-3.5 bg-emerald-900 text-white flex items-center justify-between shrink-0">
           <h2 className="text-sm font-bold tracking-tight">
-            {isEditing ? `Editar ${ENTITY_SINGULAR[entity]}` : `Novo ${ENTITY_SINGULAR[entity]}`}
+            {isEditing
+              ? `Editar ${ENTITY_SINGULAR[entity]}`
+              : `Novo ${ENTITY_SINGULAR[entity]}`}
           </h2>
           <button
             type="button"
@@ -262,136 +297,239 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="p-5 space-y-4">
-          {isPerson && (
-            <div className="flex items-stretch gap-3.5 pr-3.5 rounded-lg bg-slate-50 border border-slate-200 overflow-hidden">
-              <PersonAvatar
-                name={nome || ENTITY_SINGULAR[entity]}
-                avatarUrl={avatarUrl}
-                size="lg"
-                shape="square"
-                className="w-24 h-auto self-stretch"
-              />
-              <div className="py-3 space-y-1.5 flex-1 min-w-0">
-                <div className="text-xs font-semibold text-slate-700">
-                  Foto de Avatar (opcional)
-                </div>
-                <p className="text-[11px] text-slate-500">
-                  Sem foto, as iniciais são geradas automaticamente.
-                </p>
-                <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={(e) => void handleAvatarFile(e)}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    disabled={uploadingAvatar || isGuest}
-                    onClick={() => fileInputRef.current?.click()}
-                    title={
-                      isGuest
-                        ? 'Upload de foto disponível após conectar o Supabase'
-                        : 'Enviar foto'
-                    }
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {uploadingAvatar ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Camera className="w-3.5 h-3.5" />
-                    )}
-                    {isGuest
-                      ? 'Iniciais automáticas (Convidado)'
-                      : uploadingAvatar
-                        ? 'Enviando...'
-                        : avatarUrl
-                          ? 'Trocar foto'
-                          : 'Enviar foto'}
-                  </button>
-                  {avatarUrl && (
+        <form
+          onSubmit={(e) => void handleSubmit(e)}
+          className="p-5 space-y-4 overflow-y-auto"
+        >
+          {isCollaborator && (
+            <>
+              <div className="flex items-stretch gap-3.5 pr-3.5 rounded-lg bg-slate-50 border border-slate-200 overflow-hidden">
+                <PersonAvatar
+                  name={nome || 'Colaborador'}
+                  avatarUrl={avatarUrl}
+                  size="lg"
+                  shape="square"
+                  className="w-24 h-auto self-stretch"
+                />
+                <div className="py-3 space-y-1.5 flex-1 min-w-0">
+                  <div className="text-xs font-semibold text-slate-700">
+                    Foto de Perfil (opcional)
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Sem foto, as iniciais são geradas automaticamente.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(e) => void handleAvatarFile(e)}
+                      className="hidden"
+                    />
                     <button
                       type="button"
-                      disabled={uploadingAvatar}
-                      onClick={() => setAvatarUrl(null)}
-                      className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-slate-600 hover:text-red-700 hover:bg-red-50 rounded-md transition cursor-pointer"
+                      disabled={uploadingAvatar || isGuest}
+                      onClick={() => fileInputRef.current?.click()}
+                      title={
+                        isGuest
+                          ? 'Upload de foto disponível após conectar o Supabase'
+                          : 'Enviar foto'
+                      }
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Remover
+                      {uploadingAvatar ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Camera className="w-3.5 h-3.5" />
+                      )}
+                      {isGuest
+                        ? 'Iniciais automáticas (Convidado)'
+                        : uploadingAvatar
+                          ? 'Enviando...'
+                          : avatarUrl
+                            ? 'Trocar foto'
+                            : 'Enviar foto'}
                     </button>
-                  )}
+                    {avatarUrl && (
+                      <button
+                        type="button"
+                        disabled={uploadingAvatar}
+                        onClick={() => setAvatarUrl(null)}
+                        className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-slate-600 hover:text-red-700 hover:bg-red-50 rounded-md transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Remover
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
 
-          {isPerson && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Nome <span className="text-red-600">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                autoFocus
-                maxLength={120}
-                value={nome}
-                onChange={(e) => setNome(e.target.value)}
-                placeholder={
-                  entity === 'collaborators'
-                    ? 'Ex.: Anderson Lima'
-                    : 'Ex.: Carlos Silva'
-                }
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
-              />
-            </div>
-          )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Nome de Guerra <span className="text-red-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    maxLength={120}
+                    value={nome}
+                    onChange={(e) => setNome(e.target.value)}
+                    placeholder="Ex.: Horácio"
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  />
+                </div>
 
-          {isMember && (
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-semibold text-slate-700">
-                  {isEditing ? 'Redefinir PIN (4 dígitos — opcional)' : 'PIN de acesso (4 dígitos)'}{' '}
-                  {!isEditing && <span className="text-red-600">*</span>}
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setShowPin((prev) => !prev)}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-emerald-800 cursor-pointer"
-                >
-                  {showPin ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                  {showPin ? 'Ocultar' : 'Mostrar'}
-                </button>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    ISO (4 dígitos)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={iso}
+                    onChange={(e) =>
+                      setIso(e.target.value.replace(/\D/g, '').slice(0, 4))
+                    }
+                    placeholder="Ex.: 0142"
+                    className="w-full px-3 py-2 text-sm font-mono-report tracking-widest bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  />
+                </div>
               </div>
-              <input
-                type={showPin ? 'text' : 'password'}
-                inputMode="numeric"
-                maxLength={4}
-                required={!isEditing}
-                value={pin}
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                placeholder={isEditing ? 'Deixe em branco para manter o atual' : 'Ex.: 2580'}
-                className="w-full px-3 py-2 text-sm font-mono-report tracking-widest bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
-              />
-            </div>
-          )}
 
-          {entity === 'collaborators' && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Função / Setor (opcional)
-              </label>
-              <input
-                type="text"
-                maxLength={80}
-                value={funcao}
-                onChange={(e) => setFuncao(e.target.value)}
-                placeholder="Ex.: Operador de Abastecimento"
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
-              />
-            </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Nome Completo
+                </label>
+                <input
+                  type="text"
+                  maxLength={160}
+                  value={nomeCompleto}
+                  onChange={(e) => setNomeCompleto(e.target.value)}
+                  placeholder="Ex.: Horácio Oliveira da Silva"
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Função
+                </label>
+                <input
+                  type="text"
+                  list="catalog-funcao-suggestions"
+                  maxLength={80}
+                  value={funcao}
+                  onChange={(e) => setFuncao(e.target.value)}
+                  placeholder="Ex.: Supervisor, Líder de Turno (LT), Operador..."
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                />
+                <datalist id="catalog-funcao-suggestions">
+                  {ROLE_SUGGESTIONS.map((opt) => (
+                    <option key={opt} value={opt} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div className="pt-2 border-t border-slate-200 space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Perfil de Acesso
+                  </label>
+                  <select
+                    value={accessProfile}
+                    disabled={!canManageAccess}
+                    onChange={(e) => {
+                      const next = e.target.value as AccessProfile;
+                      setAccessProfile(next);
+                      if (next !== 'user') {
+                        setClearPin(false);
+                      }
+                    }}
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
+                  >
+                    <option value="user">Usuário Comum — sem administração</option>
+                    <option value="admin">Administrador — altera dados e cadastros</option>
+                    <option value="superadmin">
+                      Superadministrador — CRUD completo e gestão de acessos
+                    </option>
+                  </select>
+                  {!canManageAccess && (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Somente Superadministradores podem promover perfis ou gerenciar PINs.
+                    </p>
+                  )}
+                </div>
+
+                {canManageAccess && (
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-semibold text-slate-700">
+                        {isEditing && existingHasPin
+                          ? 'Redefinir PIN (4 dígitos — opcional)'
+                          : pinRequired
+                            ? 'PIN de acesso (4 dígitos)'
+                            : 'PIN de acesso (4 dígitos — opcional)'}{' '}
+                        {pinRequired && <span className="text-red-600">*</span>}
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setShowPin((prev) => !prev)}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-emerald-800 cursor-pointer"
+                      >
+                        {showPin ? (
+                          <EyeOff className="w-3 h-3" />
+                        ) : (
+                          <Eye className="w-3 h-3" />
+                        )}
+                        {showPin ? 'Ocultar' : 'Mostrar'}
+                      </button>
+                    </div>
+                    <input
+                      type={showPin ? 'text' : 'password'}
+                      inputMode="numeric"
+                      maxLength={4}
+                      required={pinRequired}
+                      disabled={clearPin}
+                      value={pin}
+                      onChange={(e) =>
+                        setPin(e.target.value.replace(/\D/g, '').slice(0, 4))
+                      }
+                      placeholder={
+                        clearPin
+                          ? 'PIN será removido ao salvar'
+                          : isEditing && existingHasPin
+                            ? 'Deixe em branco para manter o PIN atual'
+                            : pinRequired
+                              ? 'Obrigatório para Administrador / Superadministrador'
+                              : 'Opcional — defina apenas se fizer login no sistema'
+                      }
+                      className="w-full px-3 py-2 text-sm font-mono-report tracking-widest bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:bg-slate-100 disabled:text-slate-400"
+                    />
+
+                    {isEditing && existingHasPin && accessProfile === 'user' && (
+                      <label className="mt-2 flex items-center gap-2 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={clearPin}
+                          onChange={(e) => {
+                            setClearPin(e.target.checked);
+                            if (e.target.checked) setPin('');
+                          }}
+                          className="w-3.5 h-3.5 rounded border-slate-300 text-red-600 focus:ring-red-600 cursor-pointer"
+                        />
+                        <span className="text-[11px] font-medium text-slate-600">
+                          Remover PIN de acesso deste usuário comum
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                )}
+              </div>
+            </>
           )}
 
           {entity === 'fleets' && (

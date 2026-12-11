@@ -148,7 +148,12 @@ export const ActionReasonModal: React.FC<ActionReasonModalProps> = ({
             <span>
               Responsável:{' '}
               <strong className="text-slate-900">{actor.nome}</strong> (
-              {actor.role === 'supervisor' ? 'Supervisor' : 'LT'})
+              {actor.role === 'superadmin'
+                ? 'Superadministrador'
+                : actor.role === 'admin'
+                  ? 'Administrador'
+                  : 'Usuário Comum'}
+              )
             </span>
             <span className="tabular-nums">
               {new Date().toLocaleString('pt-BR', {

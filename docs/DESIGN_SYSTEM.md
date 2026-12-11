@@ -125,7 +125,7 @@ Padrão **universal** obrigatório para todos os campos de seleção de pessoas 
   - **Listas suspensas (`SmartCombobox`)**: `w-12 h-full` dentro de linhas `h-12`.
   - **Campos selecionados (`SmartCombobox`)**: `aspect-square h-full` colado à borda interna esquerda do input.
   - **Cabeçalho e menu de opções**: `w-9 h-full` no botão (`h-9`) e `w-14 h-full` no cabeçalho do menu (`h-14`).
-  - **Tabelas de Gerenciamento e Registros**: `w-10 h-full` (`h-10`) em Gerenciar e `w-12 self-stretch` em Registros.
+  - **Tabelas de Gerenciamento**: `w-10 h-full` (`h-10`) em Gerenciar.
   - **Modais de Cadastro e Auditoria**: `w-24 self-stretch` no cartão de upload de foto e `w-12 h-full` no cabeçalho de cada revisão de auditoria.
 
 ---

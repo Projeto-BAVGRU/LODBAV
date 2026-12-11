@@ -90,7 +90,13 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
       id: m.id,
       value: m.nome,
       label: m.nome,
-      subtitle: m.role === 'supervisor' ? 'Supervisor' : 'Líder de Turno (LT)',
+      subtitle:
+        m.funcao ||
+        (m.role === 'superadmin'
+          ? 'Superadministrador'
+          : m.role === 'admin'
+            ? 'Administrador'
+            : 'Usuário Comum'),
       avatarUrl: m.avatarUrl,
       showAvatar: true,
     }));
@@ -114,7 +120,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
     setErrorMsg(null);
     const cleanName = selectedName.trim();
     if (cleanName.length < 2) {
-      setErrorMsg('Informe o nome completo do primeiro Supervisor.');
+      setErrorMsg('Informe o nome de guerra do primeiro Superadministrador.');
       return;
     }
     if (!/^\d{4}$/.test(pin)) {
@@ -278,8 +284,8 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
                 <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
                 <span>
                   O banco de dados está pronto e vazio. Cadastre o primeiro{' '}
-                  <strong>Supervisor</strong> abaixo para liberar o acesso e gerenciar
-                  a equipe.
+                  <strong>Superadministrador</strong> abaixo para liberar o acesso e
+                  gerenciar os colaboradores.
                 </span>
               </div>
 
@@ -288,7 +294,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
                   htmlFor="bootstrap-name"
                   className="block text-xs font-semibold text-white mb-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
                 >
-                  Nome do Supervisor
+                  Nome de Guerra do Superadministrador
                 </label>
                 <input
                   id="bootstrap-name"
@@ -297,7 +303,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
                   autoFocus
                   value={selectedName}
                   onChange={(e) => setSelectedName(e.target.value)}
-                  placeholder="Ex.: Carlos Silva"
+                  placeholder="Ex.: Horácio"
                   className="w-full h-10 px-3 text-sm bg-white/90 text-slate-900 border border-white/60 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:bg-white placeholder:text-slate-500"
                 />
               </div>
@@ -355,7 +361,9 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
                 ) : (
                   <ShieldCheck className="w-4 h-4 text-amber-400" />
                 )}
-                <span>{submitting ? 'Criando acesso...' : 'Criar Supervisor e Entrar'}</span>
+                <span>
+                  {submitting ? 'Criando acesso...' : 'Criar Superadministrador e Entrar'}
+                </span>
               </button>
 
               <button
@@ -374,7 +382,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
                   htmlFor="login-member-name"
                   className="block text-xs font-semibold text-white mb-1.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
                 >
-                  Supervisor ou Líder de Turno (LT)
+                  Colaborador (Nome de Guerra)
                 </label>
                 <SmartCombobox
                   id="login-member-name"
