@@ -103,6 +103,7 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyRowId, setBusyRowId] = useState<string | null>(null);
+  const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
 
   const effectiveRole: AccessProfile = isGuest ? 'superadmin' : currentUser.role;
   const isSuperAdmin = effectiveRole === 'superadmin';
@@ -505,6 +506,7 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                 onClick={() => {
                   setActiveTab(tab.key);
                   setSearchTerm('');
+                  setSelectedRowId(null);
                 }}
                 className={`px-4 py-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition cursor-pointer ${
                   isCurrent
@@ -676,10 +678,10 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-slate-200 bg-white">
+          <tbody className="bg-white">
             {loading ? (
               Array.from({ length: 6 }).map((_, idx) => (
-                <tr key={idx} className="h-10">
+                <tr key={idx} className="h-10 [&>td]:border-b [&>td]:border-slate-200">
                   <td colSpan={colSpanCount} className="px-4 sm:px-6 py-2.5">
                     <div className="h-3.5 bg-slate-100 rounded w-full animate-pulse" />
                   </td>
@@ -722,9 +724,12 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
               filteredItems.map((item, idx) => {
                 const isBusy = busyRowId === item.id;
                 const isConfirming = confirmDeleteId === item.id;
-                const rowMuted = !item.ativo
-                  ? 'bg-slate-50/70 text-slate-400'
-                  : 'text-slate-800';
+                const isSelected = selectedRowId === item.id;
+                const rowStateClasses = isSelected
+                  ? 'bg-emerald-100/75 hover:bg-emerald-100/85 text-slate-900'
+                  : !item.ativo
+                    ? 'bg-slate-50/70 hover:bg-emerald-50/70 text-slate-400'
+                    : 'bg-white hover:bg-emerald-50/75 text-slate-800';
                 const rowEditable = canEditRow(item);
                 const rowDeletable =
                   canDeleteCatalog &&
@@ -733,9 +738,19 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                 return (
                   <tr
                     key={item.id}
-                    className={`h-10 text-xs sm:text-sm hover:bg-emerald-50/35 transition-colors ${rowMuted}`}
+                    aria-selected={isSelected}
+                    onClick={() =>
+                      setSelectedRowId((prev) => (prev === item.id ? null : item.id))
+                    }
+                    className={`h-10 text-xs sm:text-sm cursor-pointer transition-colors [&>td]:border-b [&>td]:border-slate-300/80 ${rowStateClasses}`}
                   >
-                    <td className="py-1.5 pl-4 sm:pl-6 pr-3 font-mono-report text-xs text-slate-400 tabular-nums border-r border-slate-200/70">
+                    <td
+                      className={`py-1.5 pl-4 sm:pl-6 pr-3 font-mono-report text-xs tabular-nums border-r border-slate-200/70 ${
+                        isSelected
+                          ? 'text-emerald-950 font-semibold shadow-[inset_3px_0_0_0_#065f46]'
+                          : 'text-slate-400'
+                      }`}
+                    >
                       {idx + 1}
                     </td>
 
@@ -845,7 +860,10 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                     </td>
 
                     {canModifyCatalog && (
-                      <td className="py-1.5 pl-3 pr-4 sm:pr-6 whitespace-nowrap">
+                      <td
+                        onClick={(e) => e.stopPropagation()}
+                        className="py-1.5 pl-3 pr-4 sm:pr-6 whitespace-nowrap cursor-default"
+                      >
                         <div className="flex items-center justify-end gap-1">
                           {!rowEditable ? (
                             <span

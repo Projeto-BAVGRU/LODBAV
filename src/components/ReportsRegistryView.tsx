@@ -1,20 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
-  Calendar,
   ChevronLeft,
   ChevronRight,
   CopyPlus,
   Edit2,
   Eye,
   FileText,
-  History,
-  Paperclip,
   RefreshCw,
   RotateCcw,
   Search,
   Trash2,
-  Truck,
   X,
 } from 'lucide-react';
 import type {
@@ -26,7 +23,7 @@ import type {
   ShiftReportRevisionRow,
 } from '../types/report';
 import { formatDateBR, parseShiftPeriod } from '../utils/formatReport';
-import { dbRowToShiftReportForm, formatDateTimeBR } from '../utils/reportMapper';
+import { dbRowToShiftReportForm } from '../utils/reportMapper';
 import { ActionReasonModal } from './ActionReasonModal';
 import { ReportAuditModal } from './ReportAuditModal';
 import { ReportDocumentModal } from './ReportDocumentModal';
@@ -44,6 +41,7 @@ interface ReportsRegistryViewProps {
     totalCount: number;
     scopeLabel: string;
   }) => void;
+  subheaderPortalTarget?: HTMLElement | null;
   onEditReport: (reportForm: ShiftReportForm) => void;
   onLoadAsNewBase: (reportForm: ShiftReportForm) => void;
   onLoadFleetsOnly: (reportForm: ShiftReportForm) => void;
@@ -59,7 +57,7 @@ const SCOPE_TABS: { key: ReportsRegistryScope; label: string }[] = [
   { key: 'deleted', label: 'Excluídos (Auditoria)' },
 ];
 
-const SHIFT_FILTERS = ['', '1º Turno', '2º Turno', '3º Turno'] as const;
+const SHIFT_FILTERS = ['', 'Manhã', 'Tarde', 'Madrugada'] as const;
 
 function normalizeText(value: string): string {
   return value
@@ -69,16 +67,16 @@ function normalizeText(value: string): string {
     .trim();
 }
 
-function getPreviousMonthISO(): string {
-  const now = new Date();
-  const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  return `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`;
+function formatShortDateFromISO(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
 }
 
-function getCurrentMonthISO(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-}
 
 export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
   authToken,
@@ -89,6 +87,7 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
   onGuestDeleteReport,
   onGuestRestoreReport,
   onStatsChange,
+  subheaderPortalTarget = null,
   onEditReport,
   onLoadAsNewBase,
   onLoadFleetsOnly,
@@ -96,9 +95,7 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
   onNotify,
 }) => {
   const [scope, setScope] = useState<ReportsRegistryScope>('active');
-  const [monthFilter, setMonthFilter] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [selectedDate, setSelectedDate] = useState('');
   const [shiftFilter, setShiftFilter] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -121,6 +118,7 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
     report: ShiftReportDBRow;
   } | null>(null);
   const [submittingAction, setSubmittingAction] = useState(false);
+  const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
 
   const canManageDeleted = isGuest || currentUser.role === 'superadmin';
 
@@ -140,19 +138,14 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
     let pool =
       scope === 'deleted' ? deletedAll : scope === 'edited' ? editedAll : activeAll;
 
-    let from = dateFrom;
-    let to = dateTo;
-    if (!from && !to && /^\d{4}-\d{2}$/.test(monthFilter)) {
-      const [y, m] = monthFilter.split('-').map(Number);
-      const lastDay = new Date(y, m, 0).getDate();
-      from = `${monthFilter}-01`;
-      to = `${monthFilter}-${String(lastDay).padStart(2, '0')}`;
+    if (selectedDate) {
+      pool = pool.filter((r) => (r.data_turno || '') === selectedDate);
     }
-
-    if (from) pool = pool.filter((r) => (r.data_turno || '') >= from);
-    if (to) pool = pool.filter((r) => (r.data_turno || '') <= to);
     if (shiftFilter) {
-      pool = pool.filter((r) => (r.periodo || '').startsWith(shiftFilter));
+      const normalizedShift = normalizeText(shiftFilter);
+      pool = pool.filter((r) =>
+        normalizeText(r.periodo || '').startsWith(normalizedShift)
+      );
     }
 
     const q = normalizeText(debouncedSearch);
@@ -202,9 +195,7 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
   }, [
     guestReports,
     scope,
-    monthFilter,
-    dateFrom,
-    dateTo,
+    selectedDate,
     shiftFilter,
     debouncedSearch,
     offset,
@@ -223,9 +214,10 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
       params.set('scope', scope);
       params.set('limit', String(PAGE_SIZE));
       params.set('offset', String(offset));
-      if (monthFilter && !dateFrom && !dateTo) params.set('month', monthFilter);
-      if (dateFrom) params.set('dateFrom', dateFrom);
-      if (dateTo) params.set('dateTo', dateTo);
+      if (selectedDate) {
+        params.set('dateFrom', selectedDate);
+        params.set('dateTo', selectedDate);
+      }
       if (shiftFilter) params.set('shift', shiftFilter);
       if (debouncedSearch) params.set('q', debouncedSearch);
 
@@ -263,9 +255,7 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
     computeGuestResult,
     scope,
     offset,
-    monthFilter,
-    dateFrom,
-    dateTo,
+    selectedDate,
     shiftFilter,
     debouncedSearch,
     authToken,
@@ -289,13 +279,11 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
   }, [reports.length, total, activeScopeMeta.label, onStatsChange]);
 
   const hasActiveFilters = Boolean(
-    monthFilter || dateFrom || dateTo || shiftFilter || searchTerm.trim()
+    selectedDate || shiftFilter || searchTerm.trim()
   );
 
   const handleClearFilters = () => {
-    setMonthFilter('');
-    setDateFrom('');
-    setDateTo('');
+    setSelectedDate('');
     setShiftFilter('');
     setSearchTerm('');
     setDebouncedSearch('');
@@ -358,195 +346,121 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
     }
   };
 
-  const prevMonthValue = useMemo(() => getPreviousMonthISO(), []);
-  const currMonthValue = useMemo(() => getCurrentMonthISO(), []);
   const pageStart = total === 0 ? 0 : offset + 1;
   const pageEnd = Math.min(offset + reports.length, total);
   const canPrevPage = offset > 0;
   const canNextPage = offset + PAGE_SIZE < total;
 
-  return (
-    <div className="flex-1 w-full flex flex-col bg-white">
-      {/* Navegação de abas em linha contínua (mesmo padrão do Gerenciar) */}
-      <div className="w-full bg-white/92 backdrop-blur-[2px] border-b border-slate-200">
-        <div className="w-full px-4 sm:px-6 flex items-center gap-1 overflow-x-auto">
-          {SCOPE_TABS.map((tab) => {
-            const isCurrent = tab.key === scope;
-            const tabCount = counts[tab.key];
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => {
-                  setScope(tab.key);
-                  setOffset(0);
-                }}
-                className={`px-4 py-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition cursor-pointer inline-flex items-center gap-2 ${
-                  isCurrent
-                    ? 'border-emerald-800 text-emerald-950 bg-emerald-50/40'
-                    : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                }`}
-              >
-                <span>{tab.label}</span>
-                <span className="text-[11px] font-medium text-slate-400 tabular-nums">
-                  {tabCount}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Barra de filtros tabulares flush (Mês/Ano, Período, Turno, Busca) */}
-      <div className="w-full px-4 sm:px-6 py-2.5 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
-          {/* Busca livre */}
-          <div className="relative flex-1 min-w-[210px] max-w-sm">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Buscar nº, supervisor, LT, frota ou ocorrência..."
-              className="w-full pl-8 pr-8 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700"
-            />
-            {searchTerm && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchTerm('');
-                  setDebouncedSearch('');
-                }}
-                aria-label="Limpar busca"
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          {/* Seletor de Mês/Ano + atalhos */}
-          <div className="flex items-center gap-1">
-            <div className="relative">
-              <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="month"
-                aria-label="Filtrar por mês e ano"
-                value={monthFilter}
-                onChange={(e) => {
-                  setMonthFilter(e.target.value);
-                  setDateFrom('');
-                  setDateTo('');
-                  setOffset(0);
-                }}
-                className="pl-8 pr-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-700"
-              />
-            </div>
-
+  const filterBarContent = (
+    <>
+      <div className="flex flex-wrap items-center justify-end gap-2 flex-1 min-w-0">
+        {/* Busca livre */}
+        <div className="relative w-full sm:w-64 lg:w-72">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Buscar nº, supervisor, LT, frota ou ocorrência..."
+            className="w-full pl-8 pr-8 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700"
+          />
+          {searchTerm && (
             <button
               type="button"
               onClick={() => {
-                setMonthFilter(monthFilter === currMonthValue ? '' : currMonthValue);
-                setDateFrom('');
-                setDateTo('');
-                setOffset(0);
+                setSearchTerm('');
+                setDebouncedSearch('');
               }}
-              className={`px-2.5 py-1.5 text-xs font-semibold rounded-md border transition cursor-pointer whitespace-nowrap ${
-                monthFilter === currMonthValue && !dateFrom && !dateTo
-                  ? 'bg-emerald-800 text-white border-emerald-800'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-              }`}
-            >
-              Este mês
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setMonthFilter(monthFilter === prevMonthValue ? '' : prevMonthValue);
-                setDateFrom('');
-                setDateTo('');
-                setOffset(0);
-              }}
-              className={`px-2.5 py-1.5 text-xs font-semibold rounded-md border transition cursor-pointer whitespace-nowrap ${
-                monthFilter === prevMonthValue && !dateFrom && !dateTo
-                  ? 'bg-emerald-800 text-white border-emerald-800'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-              }`}
-            >
-              Mês passado
-            </button>
-          </div>
-
-          {/* Período exato (De / Até) */}
-          <div className="flex items-center gap-1">
-            <input
-              type="date"
-              aria-label="Data inicial"
-              title="Data inicial"
-              value={dateFrom}
-              onChange={(e) => {
-                setDateFrom(e.target.value);
-                setMonthFilter('');
-                setOffset(0);
-              }}
-              className="px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-700 tabular-nums"
-            />
-            <span className="text-xs text-slate-400">a</span>
-            <input
-              type="date"
-              aria-label="Data final"
-              title="Data final"
-              value={dateTo}
-              onChange={(e) => {
-                setDateTo(e.target.value);
-                setMonthFilter('');
-                setOffset(0);
-              }}
-              className="px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-700 tabular-nums"
-            />
-          </div>
-
-          {/* Turno */}
-          <select
-            aria-label="Filtrar por turno"
-            value={shiftFilter}
-            onChange={(e) => {
-              setShiftFilter(e.target.value);
-              setOffset(0);
-            }}
-            className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-emerald-700"
-          >
-            {SHIFT_FILTERS.map((s) => (
-              <option key={s || 'all'} value={s}>
-                {s || 'Todos os turnos'}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {hasActiveFilters && (
-            <button
-              type="button"
-              onClick={handleClearFilters}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-md transition cursor-pointer"
+              aria-label="Limpar busca"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
-              Limpar filtros
             </button>
           )}
+        </div>
 
+        {/* Lista unificada de escopo (Todos / Reeditados / Excluídos) */}
+        <select
+          aria-label="Filtrar tipo de listagem"
+          value={scope}
+          onChange={(e) => {
+            setScope(e.target.value as ReportsRegistryScope);
+            setOffset(0);
+            setSelectedRowId(null);
+          }}
+          className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-emerald-950 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-700 cursor-pointer"
+        >
+          {SCOPE_TABS.map((tab) => (
+            <option key={tab.key} value={tab.key}>
+              {tab.label} ({counts[tab.key]})
+            </option>
+          ))}
+        </select>
+
+        {/* Turno */}
+        <select
+          aria-label="Filtrar por turno"
+          value={shiftFilter}
+          onChange={(e) => {
+            setShiftFilter(e.target.value);
+            setOffset(0);
+          }}
+          className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-emerald-700 cursor-pointer"
+        >
+          {SHIFT_FILTERS.map((s) => (
+            <option key={s || 'all'} value={s}>
+              {s || 'Todos os turnos'}
+            </option>
+          ))}
+        </select>
+
+        {/* Seletor único de calendário */}
+        <input
+          type="date"
+          aria-label="Filtrar por data"
+          title="Filtrar por data"
+          value={selectedDate}
+          onChange={(e) => {
+            setSelectedDate(e.target.value);
+            setOffset(0);
+          }}
+          className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-700 tabular-nums cursor-pointer"
+        />
+      </div>
+
+      <div className="flex items-center gap-2 shrink-0">
+        {hasActiveFilters && (
           <button
             type="button"
-            onClick={() => void fetchReports()}
-            title="Atualizar planilha de registros"
-            className="p-2 text-slate-600 hover:text-emerald-800 bg-white border border-slate-300 rounded-md transition cursor-pointer"
+            onClick={handleClearFilters}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-md transition cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <X className="w-3.5 h-3.5" />
+            Limpar filtros
           </button>
-        </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => void fetchReports()}
+          title="Atualizar planilha de registros"
+          className="p-1.5 text-slate-600 hover:text-emerald-800 bg-white border border-slate-300 rounded-md transition cursor-pointer"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+        </button>
       </div>
+    </>
+  );
+
+  return (
+    <div className="flex-1 w-full flex flex-col bg-white">
+      {subheaderPortalTarget ? (
+        createPortal(filterBarContent, subheaderPortalTarget)
+      ) : (
+        <div className="w-full px-4 sm:px-6 py-2.5 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
+          {filterBarContent}
+        </div>
+      )}
 
       {errorMsg && (
         <div className="w-full px-4 sm:px-6 py-2.5 bg-red-50 border-b border-red-200 flex items-center gap-2 text-xs font-medium text-red-700">
@@ -558,36 +472,45 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
       {/* Planilha Full-Width Edge-to-Edge */}
       <div className="w-full flex-1 overflow-x-auto">
         <table className="w-full text-left border-collapse bg-white/92">
-          <thead className="bg-emerald-900 text-white">
-            <tr className="border-b border-emerald-950">
-              <th className="py-2.5 pl-4 sm:pl-6 pr-3 text-[11px] font-semibold uppercase tracking-wider w-20 border-r border-emerald-800/70">
+          <thead className="bg-slate-50/80 text-slate-700">
+            <tr className="border-b border-slate-200">
+              <th className="py-2.5 pl-4 sm:pl-6 pr-3 text-[11px] font-semibold uppercase tracking-wider w-20 border-r border-slate-200">
                 Reg.
               </th>
-              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider w-28 border-r border-emerald-800/70">
+              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider w-28 border-r border-slate-200">
                 Data
               </th>
-              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider w-36 border-r border-emerald-800/70">
+              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider w-36 border-r border-slate-200">
                 Turno
               </th>
-              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider border-r border-emerald-800/70">
-                Supervisão / LT / Editor
+              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider min-w-[130px] border-r border-slate-200">
+                Supervisão
               </th>
-              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider border-r border-emerald-800/70">
+              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider min-w-[130px] border-r border-slate-200">
+                LT
+              </th>
+              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider min-w-[130px] border-r border-slate-200">
+                Editor
+              </th>
+              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider border-r border-slate-200">
                 Resumo Operacional
               </th>
-              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider w-64 border-r border-emerald-800/70">
+              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider w-64 border-r border-slate-200">
                 Versão e Auditoria
               </th>
-              <th className="py-2.5 pl-3 pr-4 sm:pr-6 text-[11px] font-semibold uppercase tracking-wider text-right w-56">
+              <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-center w-56">
                 Ações
               </th>
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-slate-200 bg-white">
+          <tbody className="bg-white">
             {loading ? (
               Array.from({ length: 6 }).map((_, idx) => (
-                <tr key={`skeleton-${idx}`} className="animate-pulse">
+                <tr
+                  key={`skeleton-${idx}`}
+                  className="animate-pulse [&>td]:border-b [&>td]:border-slate-200"
+                >
                   <td className="py-3 pl-4 sm:pl-6 pr-3">
                     <div className="h-4 w-10 bg-slate-200 rounded" />
                   </td>
@@ -598,7 +521,13 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
                     <div className="h-4 w-24 bg-slate-200 rounded" />
                   </td>
                   <td className="py-3 px-3">
-                    <div className="h-4 w-48 bg-slate-200 rounded" />
+                    <div className="h-4 w-24 bg-slate-200 rounded" />
+                  </td>
+                  <td className="py-3 px-3">
+                    <div className="h-4 w-24 bg-slate-200 rounded" />
+                  </td>
+                  <td className="py-3 px-3">
+                    <div className="h-4 w-24 bg-slate-200 rounded" />
                   </td>
                   <td className="py-3 px-3">
                     <div className="h-4 w-40 bg-slate-200 rounded" />
@@ -613,7 +542,7 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
               ))
             ) : reports.length === 0 ? (
               <tr>
-                <td colSpan={7} className="py-14 px-6 text-center">
+                <td colSpan={9} className="py-14 px-6 text-center">
                   <div className="max-w-md mx-auto space-y-2.5">
                     <FileText className="w-7 h-7 text-slate-300 mx-auto" />
                     <p className="text-sm font-semibold text-slate-700">
@@ -627,7 +556,7 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
                     </p>
                     <p className="text-xs text-slate-500">
                       {hasActiveFilters
-                        ? 'Ajuste o mês, intervalo de datas, turno ou termo de busca para ampliar a consulta.'
+                        ? 'Ajuste a data, turno ou termo de busca para ampliar a consulta.'
                         : isGuest
                           ? 'No Modo Convidado, os relatórios que você concluir nesta sessão aparecerão automaticamente aqui para testes completos.'
                           : 'Os relatórios concluídos no formulário de turno aparecem automaticamente nesta planilha.'}
@@ -670,16 +599,64 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
                   (Array.isArray(row.frotas_hibernacao) ? row.frotas_hibernacao.length : 0) +
                   (Array.isArray(row.frotas_liberadas) ? row.frotas_liberadas.length : 0);
                 const anexosCount = Array.isArray(row.anexos) ? row.anexos.length : 0;
+                const totalEvents = ausenciasCount + ptsCount + jetCount + frotasCount;
+                const summaryParts: string[] = [];
+                if (ausenciasCount > 0) summaryParts.push(`${ausenciasCount} aus.`);
+                if (ptsCount > 0) summaryParts.push(`${ptsCount} PT`);
+                if (jetCount > 0) summaryParts.push(`${jetCount} JET`);
+                if (frotasCount > 0) summaryParts.push(`${frotasCount} frotas`);
+                if (anexosCount > 0) {
+                  summaryParts.push(`${anexosCount} ${anexosCount === 1 ? 'anexo' : 'anexos'}`);
+                }
+                const obsPreview = row.observacoes_extra?.trim();
+                const summaryTooltip =
+                  summaryParts.length > 0 || obsPreview
+                    ? [
+                        summaryParts.join(' · '),
+                        obsPreview ? `Obs.: ${obsPreview}` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' — ')
+                    : 'Sem ocorrências registradas no turno.';
+
+                const summaryLabel =
+                  jetCount > 0
+                    ? totalEvents === jetCount
+                      ? `${jetCount} ${jetCount === 1 ? 'alerta' : 'alertas'} JET`
+                      : `${totalEvents} registros (${jetCount} JET)`
+                    : totalEvents > 0
+                      ? `${totalEvents} ${totalEvents === 1 ? 'registro' : 'registros'}`
+                      : 'Normal';
+
+                const summaryClass =
+                  jetCount > 0
+                    ? 'text-amber-800 font-semibold'
+                    : totalEvents > 0
+                      ? 'text-slate-800 font-semibold'
+                      : 'text-emerald-800 font-medium';
+
+                const isSelected = selectedRowId === row.id;
+                const rowStateClasses = isSelected
+                  ? 'bg-emerald-100/75 hover:bg-emerald-100/85'
+                  : isDeleted
+                    ? 'bg-red-50/25 hover:bg-red-50/55'
+                    : 'bg-white hover:bg-emerald-50/75';
 
                 return (
                   <tr
                     key={row.id}
-                    className={`transition hover:bg-emerald-50/30 ${
-                      isDeleted ? 'bg-red-50/25' : ''
-                    }`}
+                    aria-selected={isSelected}
+                    onClick={() =>
+                      setSelectedRowId((prev) => (prev === row.id ? null : row.id))
+                    }
+                    className={`cursor-pointer transition-colors [&>td]:border-b [&>td]:border-slate-300/80 ${rowStateClasses}`}
                   >
                     {/* Nº Registro */}
-                    <td className="py-2.5 pl-4 sm:pl-6 pr-3 align-top border-r border-slate-100 font-mono text-xs font-bold text-emerald-950 tabular-nums whitespace-nowrap">
+                    <td
+                      className={`py-2.5 pl-4 sm:pl-6 pr-3 align-top border-r border-slate-100 font-mono text-xs font-bold text-emerald-950 tabular-nums whitespace-nowrap ${
+                        isSelected ? 'shadow-[inset_3px_0_0_0_#065f46]' : ''
+                      }`}
+                    >
                       {row.numero_registro ? `#${row.numero_registro}` : '—'}
                     </td>
 
@@ -693,145 +670,64 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
                       <div className="text-xs font-semibold text-slate-900">
                         {parsed.turno || row.periodo}
                       </div>
-                      {parsed.horarioTurno && (
-                        <div className="text-[11px] text-slate-500 tabular-nums">
-                          {parsed.horarioTurno}
-                        </div>
-                      )}
                     </td>
 
-                    {/* Supervisão / LT / Editor */}
-                    <td className="py-2.5 px-3 align-top border-r border-slate-100 min-w-[215px]">
-                      <div className="min-w-0 text-xs leading-snug space-y-0.5">
-                        <div className="text-slate-900 truncate">
-                          <span className="text-slate-500 font-medium">Sup.:</span>{' '}
-                          <span className="font-semibold">{row.supervisao || '—'}</span>
-                        </div>
-                        <div className="text-slate-700 truncate">
-                          <span className="text-slate-500">LT:</span> {row.editor_lt || '—'}
-                          {row.editor ? (
-                            <>
-                              <span className="text-slate-300 mx-1">·</span>
-                              <span className="text-slate-500">Ed.:</span> {row.editor}
-                            </>
-                          ) : null}
-                        </div>
-                      </div>
+                    {/* Supervisão */}
+                    <td className="py-2.5 px-3 align-top border-r border-slate-100 text-xs font-semibold text-slate-900 whitespace-nowrap">
+                      {row.supervisao || <span className="text-slate-300 font-normal">—</span>}
                     </td>
 
-                    {/* Resumo Operacional (zero-pill metadata) */}
-                    <td className="py-2.5 px-3 align-top border-r border-slate-100 min-w-[210px]">
-                      <div className="text-xs text-slate-700 tabular-nums flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                        <span className={ausenciasCount > 0 ? 'font-semibold text-slate-900' : 'text-slate-500'}>
-                          {ausenciasCount} aus.
-                        </span>
-                        <span className="text-slate-300">·</span>
-                        <span className={ptsCount > 0 ? 'font-semibold text-slate-900' : 'text-slate-500'}>
-                          {ptsCount} PT
-                        </span>
-                        <span className="text-slate-300">·</span>
-                        <span className={jetCount > 0 ? 'font-semibold text-amber-800' : 'text-slate-500'}>
-                          {jetCount} JET
-                        </span>
-                        <span className="text-slate-300">·</span>
-                        <span className={frotasCount > 0 ? 'font-semibold text-slate-900' : 'text-slate-500'}>
-                          {frotasCount} frotas
-                        </span>
-                        {anexosCount > 0 && (
-                          <>
-                            <span className="text-slate-300">·</span>
-                            <span
-                              className="inline-flex items-center gap-0.5 font-semibold text-emerald-800"
-                              title={`${anexosCount} ${anexosCount === 1 ? 'anexo' : 'anexos'}`}
-                            >
-                              <Paperclip className="w-3 h-3" />
-                              {anexosCount}
-                            </span>
-                          </>
-                        )}
-                      </div>
-                      {row.observacoes_extra?.trim() && (
-                        <div className="text-[11px] text-slate-500 truncate max-w-xs mt-0.5">
-                          {row.observacoes_extra.trim()}
-                        </div>
-                      )}
+                    {/* LT */}
+                    <td className="py-2.5 px-3 align-top border-r border-slate-100 text-xs text-slate-700 whitespace-nowrap">
+                      {row.editor_lt || <span className="text-slate-300">—</span>}
+                    </td>
+
+                    {/* Editor */}
+                    <td className="py-2.5 px-3 align-top border-r border-slate-100 text-xs text-slate-700 whitespace-nowrap">
+                      {row.editor || <span className="text-slate-300">—</span>}
+                    </td>
+
+                    {/* Resumo Operacional (resumo único com detalhamento no hover) */}
+                    <td className="py-2.5 px-3 align-top border-r border-slate-100 whitespace-nowrap">
+                      <span
+                        title={summaryTooltip}
+                        className={`text-xs tabular-nums ${summaryClass}`}
+                      >
+                        {summaryLabel}
+                      </span>
                     </td>
 
                     {/* Versão e Auditoria */}
-                    <td className="py-2.5 px-3 align-top border-r border-slate-100">
+                    <td className="py-2.5 px-3 align-top border-r border-slate-100 whitespace-nowrap">
                       {isDeleted ? (
-                        <div className="text-xs space-y-0.5">
-                          <div className="font-bold text-red-700 tabular-nums">
-                            v{version} · Excluído
-                          </div>
-                          <div className="text-[11px] text-slate-600 tabular-nums">
-                            {formatDateTimeBR(row.deleted_at)} ·{' '}
-                            {row.deleted_by_name || 'Supervisor'}
-                          </div>
-                          {row.delete_reason && (
-                            <div
-                              className="text-[11px] text-red-800/90 truncate max-w-[240px]"
-                              title={row.delete_reason}
-                            >
-                              {row.delete_reason}
-                            </div>
-                          )}
-                        </div>
+                        <span className="text-xs font-semibold text-red-700 tabular-nums">
+                          V{version}-{formatShortDateFromISO(row.deleted_at)} - Excluído
+                        </span>
                       ) : isEdited ? (
-                        <div className="text-xs space-y-0.5">
-                          <div className="font-bold text-amber-800 tabular-nums">
-                            v{version} · Reeditado
-                          </div>
-                          <div className="text-[11px] text-slate-600 tabular-nums">
-                            {formatDateTimeBR(row.last_edited_at)} ·{' '}
-                            {row.last_edited_by_name || 'Editor'}
-                          </div>
-                          {row.last_edit_reason && (
-                            <div
-                              className="text-[11px] text-slate-500 truncate max-w-[240px]"
-                              title={row.last_edit_reason}
-                            >
-                              {row.last_edit_reason}
-                            </div>
-                          )}
-                        </div>
+                        <span className="text-xs font-semibold text-amber-800 tabular-nums">
+                          V{version}-{formatShortDateFromISO(row.last_edited_at || row.updated_at || row.created_at)} - Reeditado
+                        </span>
                       ) : (
-                        <div className="text-xs space-y-0.5">
-                          <div className="font-semibold text-emerald-800 tabular-nums">
-                            v1 · Original
-                          </div>
-                          <div className="text-[11px] text-slate-500 tabular-nums">
-                            {formatDateTimeBR(row.created_at)}
-                            {row.created_by_name ? ` · ${row.created_by_name}` : ''}
-                          </div>
-                        </div>
+                        <span className="text-xs font-semibold text-emerald-800 tabular-nums">
+                          V1-{formatShortDateFromISO(row.created_at)}
+                        </span>
                       )}
                     </td>
 
                     {/* Ações */}
-                    <td className="py-2.5 pl-3 pr-4 sm:pr-6 align-top text-right whitespace-nowrap">
-                      <div className="inline-flex items-center justify-end gap-1">
+                    <td
+                      onClick={(e) => e.stopPropagation()}
+                      className="p-0 h-px align-top whitespace-nowrap cursor-default border-l border-slate-200"
+                    >
+                      <div className="flex items-stretch h-full w-full divide-x divide-white/25">
                         <button
                           type="button"
                           onClick={() => setDocumentForm(dbRowToShiftReportForm(row))}
+                          aria-label="Visualizar relatório oficial A4 e baixar PDF"
                           title="Visualizar relatório oficial A4 e baixar PDF"
-                          className="p-1.5 text-emerald-900 hover:bg-emerald-50 border border-transparent hover:border-emerald-300 rounded-md transition cursor-pointer"
+                          className="flex-1 min-w-[36px] px-2 inline-flex items-center justify-center bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer"
                         >
-                          <Eye className="w-3.5 h-3.5" />
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setAuditReport(row)}
-                          title="Ver versões imutáveis e logs de reedição"
-                          className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-md border transition cursor-pointer ${
-                            isEdited || isDeleted
-                              ? 'text-amber-900 bg-amber-50 hover:bg-amber-100 border-amber-300'
-                              : 'text-slate-700 bg-white hover:bg-slate-100 border-slate-300'
-                          }`}
-                        >
-                          <History className="w-3 h-3" />
-                          <span>Logs</span>
+                          <Eye className="w-4 h-4" />
                         </button>
 
                         {!isDeleted && (
@@ -839,29 +735,21 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
                             <button
                               type="button"
                               onClick={() => onEditReport(dbRowToShiftReportForm(row))}
+                              aria-label="Reeditar relatório"
                               title="Reeditar relatório (exigirá justificativa ao salvar)"
-                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-emerald-950 bg-slate-100 hover:bg-emerald-50 border border-slate-300 hover:border-emerald-400 rounded-md transition cursor-pointer"
+                              className="flex-1 min-w-[36px] px-2 inline-flex items-center justify-center bg-yellow-400 hover:bg-yellow-500 text-slate-900 transition-colors cursor-pointer"
                             >
-                              <Edit2 className="w-3 h-3 text-emerald-800" />
-                              <span>Reeditar</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => onLoadFleetsOnly(dbRowToShiftReportForm(row))}
-                              title="Importar apenas as frotas para um novo turno"
-                              className="p-1.5 text-slate-600 hover:text-emerald-900 hover:bg-slate-100 rounded-md transition cursor-pointer"
-                            >
-                              <Truck className="w-3.5 h-3.5" />
+                              <Edit2 className="w-4 h-4" />
                             </button>
 
                             <button
                               type="button"
                               onClick={() => onLoadAsNewBase(dbRowToShiftReportForm(row))}
-                              title="Usar como base para novo relatório independente"
-                              className="p-1.5 text-slate-600 hover:text-emerald-900 hover:bg-slate-100 rounded-md transition cursor-pointer"
+                              aria-label="Usar como base (frotas fora de serviço/hibernação, ausências e PTs)"
+                              title="Usar como base (frotas fora de serviço/hibernação, ausências e PTs)"
+                              className="flex-1 min-w-[36px] px-2 inline-flex items-center justify-center bg-indigo-600 hover:bg-indigo-700 text-white transition-colors cursor-pointer"
                             >
-                              <CopyPlus className="w-3.5 h-3.5" />
+                              <CopyPlus className="w-4 h-4" />
                             </button>
 
                             {canManageDeleted && (
@@ -870,10 +758,11 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
                                 onClick={() =>
                                   setReasonModal({ mode: 'delete', report: row })
                                 }
+                                aria-label="Excluir com log"
                                 title="Excluir com log (mantém preservado na auditoria)"
-                                className="p-1.5 text-slate-500 hover:text-red-700 hover:bg-red-50 rounded-md transition cursor-pointer"
+                                className="flex-1 min-w-[36px] px-2 inline-flex items-center justify-center bg-red-600 hover:bg-red-700 text-white transition-colors cursor-pointer"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Trash2 className="w-4 h-4" />
                               </button>
                             )}
                           </>
@@ -885,11 +774,11 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
                             onClick={() =>
                               setReasonModal({ mode: 'restore', report: row })
                             }
+                            aria-label="Restaurar relatório para a listagem ativa"
                             title="Restaurar relatório para a listagem ativa"
-                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-md transition cursor-pointer"
+                            className="flex-1 min-w-[36px] px-2 inline-flex items-center justify-center bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer"
                           >
-                            <RotateCcw className="w-3 h-3 text-emerald-800" />
-                            <span>Restaurar</span>
+                            <RotateCcw className="w-4 h-4" />
                           </button>
                         )}
                       </div>

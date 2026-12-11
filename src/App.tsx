@@ -144,6 +144,8 @@ export function App() {
     totalCount: 0,
     scopeLabel: 'Todos os Relatórios',
   });
+  const [recordsSubheaderSlot, setRecordsSubheaderSlot] =
+    useState<HTMLDivElement | null>(null);
   const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
   const optionsMenuRef = useRef<HTMLDivElement | null>(null);
   const [isChangePinOpen, setIsChangePinOpen] = useState(false);
@@ -1162,67 +1164,47 @@ export function App() {
 
   const handleLoadAsNewBase = (historical: ShiftReportForm) => {
     setViewMode('report');
-    const nextPeriodo = detectCurrentShift();
-    const parsed = parseShiftPeriod(nextPeriodo);
+    const carriedAusencias = (historical.ausencias || []).map((item) => ({
+      ...item,
+      id: crypto.randomUUID(),
+    }));
+    const carriedPts = (historical.ptsLista || []).map((item) => ({
+      ...item,
+      id: crypto.randomUUID(),
+    }));
+    const carriedForaServico = (historical.frotasForaServico || []).map((f) => ({
+      ...f,
+      id: crypto.randomUUID(),
+    }));
+    const carriedHibernacao = (historical.frotasHibernacao || []).map((f) => ({
+      ...f,
+      id: crypto.randomUUID(),
+    }));
+
     setForm({
-      ...historical,
-      id: undefined,
-      numeroRegistro: undefined,
-      versionCount: undefined,
-      viewingVersion: undefined,
-      createdAt: undefined,
-      createdByName: undefined,
-      lastEditedAt: null,
-      lastEditedByName: '',
-      lastEditReason: '',
-      deletedAt: null,
-      deletedByName: '',
-      deleteReason: '',
-      dataTurno: getTodayISO(),
-      periodo: nextPeriodo,
-      turno: parsed.turno,
-      horarioTurno: parsed.horarioTurno,
-      ausencias: historical.ausencias.map((item) => ({
-        ...item,
-        id: crypto.randomUUID(),
-      })),
-      ptsLista: historical.ptsLista.map((item) => ({
-        ...item,
-        id: crypto.randomUUID(),
-      })),
-      vazamentosLista: historical.vazamentosLista.map((item) => ({
-        ...item,
-        id: crypto.randomUUID(),
-      })),
-      frotasForaServico: historical.frotasForaServico.map((f) => ({
-        ...f,
-        id: crypto.randomUUID(),
-      })),
-      frotasHibernacao: historical.frotasHibernacao.map((f) => ({
-        ...f,
-        id: crypto.randomUUID(),
-      })),
-      frotasLiberadas: historical.frotasLiberadas.map((f) => ({
-        ...f,
-        id: crypto.randomUUID(),
-      })),
-      anexos: [],
+      ...INITIAL_FORM(authUser?.nome || ''),
+      ausencia: carriedAusencias.length > 0 ? 'sim' : 'nao',
+      ausencias: carriedAusencias,
+      tevePts: carriedPts.length > 0 ? 'sim' : 'nao',
+      ptsLista: carriedPts,
+      frotasForaServico: carriedForaServico,
+      frotasHibernacao: carriedHibernacao,
+      frotasLiberadas: [],
     });
     setOpenSections({
       turno: true,
-      efetivo: historical.ausencias.length > 0,
-      pts: historical.ptsLista.length > 0,
-      seguranca: historical.vazamentosLista.length > 0,
-      frotas:
-        historical.frotasForaServico.length +
-          historical.frotasHibernacao.length +
-          historical.frotasLiberadas.length >
-        0,
-      ocorrencias: Boolean(historical.observacoesExtra.trim()),
+      efetivo: carriedAusencias.length > 0,
+      pts: carriedPts.length > 0,
+      seguranca: false,
+      frotas: carriedForaServico.length + carriedHibernacao.length > 0,
+      ocorrencias: false,
       anexos: false,
     });
     setShowValidationErrors(false);
-    showFeedback('success', 'Dados carregados como base para um novo registro.');
+    showFeedback(
+      'success',
+      'Base carregada com frotas (fora de serviço e hibernação), ausências e PTs para um novo registro.'
+    );
   };
 
   const handleLoadForEdit = (report: ShiftReportForm) => {
@@ -1525,8 +1507,8 @@ export function App() {
                 </div>
               </div>
             ) : viewMode === 'records' ? (
-              <div className="w-full px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
+              <div className="w-full px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-3 shrink-0">
                   <button
                     type="button"
                     onClick={() => setViewMode('home')}
@@ -1536,20 +1518,15 @@ export function App() {
                     Início
                   </button>
                   <div className="h-4 w-px bg-slate-300 hidden sm:block" />
-                  <div className="min-w-0">
-                    <h2 className="text-sm font-bold text-slate-900 truncate">
-                      Registros de Relatórios
-                    </h2>
-                  </div>
+                  <h2 className="text-sm font-bold text-slate-900 whitespace-nowrap">
+                    Registros de Relatórios
+                  </h2>
                 </div>
 
-                <div className="flex items-center gap-2 text-xs text-slate-600 tabular-nums">
-                  <span>
-                    <strong className="text-slate-900">{recordsStats.totalCount}</strong> registro(s)
-                    {' · '}
-                    {recordsStats.scopeLabel}
-                  </span>
-                </div>
+                <div
+                  ref={setRecordsSubheaderSlot}
+                  className="flex flex-wrap items-center justify-end gap-2 flex-1 min-w-[260px]"
+                />
               </div>
             ) : (
               <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2.5">
@@ -1731,6 +1708,7 @@ export function App() {
             onGuestDeleteReport={handleGuestDeleteReport}
             onGuestRestoreReport={handleGuestRestoreReport}
             onStatsChange={setRecordsStats}
+            subheaderPortalTarget={recordsSubheaderSlot}
             onEditReport={handleLoadForEdit}
             onLoadAsNewBase={handleLoadAsNewBase}
             onLoadFleetsOnly={handleLoadFleetsOnly}

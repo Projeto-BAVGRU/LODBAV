@@ -55,7 +55,14 @@ const VALID_ABSENCE_REASONS = new Set<AbsenceReasonType>([
   'sem_justificativa',
   'saida_turno',
 ]);
-const ALLOWED_SHIFTS = new Set(['1º Turno', '2º Turno', '3º Turno']);
+const ALLOWED_SHIFTS = new Set([
+  'Manhã',
+  'Tarde',
+  'Madrugada',
+  'MANHÃ',
+  'TARDE',
+  'MADRUGADA',
+]);
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB
 const ALLOWED_ATTACHMENT_MIMES = new Set([
   'image/jpeg',
