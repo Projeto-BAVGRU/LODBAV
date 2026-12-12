@@ -89,12 +89,15 @@ import {
   warmReportPdfAssets,
 } from './utils/generateReportPdf';
 
+import { DEFAULT_POSITIONS } from './data/defaultPositions';
+
 const GUEST_TOKEN = '__guest__';
 
 const EMPTY_CATALOG: CatalogBundle = {
   collaborators: [],
   fleets: [],
   islands: [],
+  positions: DEFAULT_POSITIONS,
 };
 
 const INITIAL_FORM = (defaultEditor = ''): ShiftReportForm => {
@@ -183,6 +186,8 @@ export function App() {
     scopeLabel: 'Todos os Relatórios',
   });
   const [recordsSubheaderSlot, setRecordsSubheaderSlot] =
+    useState<HTMLDivElement | null>(null);
+  const [manageSubheaderSlot, setManageSubheaderSlot] =
     useState<HTMLDivElement | null>(null);
   const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
   const optionsMenuRef = useRef<HTMLDivElement | null>(null);
@@ -615,6 +620,33 @@ export function App() {
           subtitle: isl.descricao || undefined,
         })),
     [catalog.islands]
+  );
+
+  const positionOptions = useMemo<SmartComboboxOption[]>(
+    () =>
+      (catalog.positions ?? [])
+        .filter((pos) => pos.ativo)
+        .map((pos) => {
+          const pitList = Array.isArray(pos.pits) ? pos.pits : [];
+          const pitCodes = pitList.map((p) => p.codigo).filter(Boolean);
+          const pitText = pitCodes.length > 0 ? pitCodes.join(', ') : pos.pit || '';
+          const blockedCount = pitList.filter((p) => !p.ativo).length;
+          return {
+            id: pos.id,
+            value: pos.codigo,
+            label: pos.codigo,
+            subtitle: [
+              pos.patio,
+              pitText ? `PIT ${pitText}` : null,
+              blockedCount > 0 ? `${blockedCount} interditado(s)` : null,
+              pos.observacoes || null,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            searchTokens: `${pos.patio} ${pitText} ${pos.observacoes || ''}`.trim(),
+          };
+        }),
+    [catalog.positions]
   );
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
   const previewSheetRef = useRef<HTMLDivElement | null>(null);
@@ -1643,8 +1675,8 @@ export function App() {
             className="w-full bg-white border-b border-slate-200"
           >
             {viewMode === 'manage' ? (
-              <div className="w-full px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
+              <div className="w-full px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-3 shrink-0">
                   <button
                     type="button"
                     onClick={handleGoBack}
@@ -1655,19 +1687,15 @@ export function App() {
                     Voltar
                   </button>
                   <div className="h-4 w-px bg-slate-300 hidden sm:block" />
-                  <div className="min-w-0">
-                    <h2 className="text-sm font-bold text-slate-900 truncate">
-                      Gerenciar Cadastros e Acessos
-                    </h2>
-                  </div>
+                  <h2 className="text-sm font-bold text-slate-900 whitespace-nowrap">
+                    Gerenciar Cadastros e Acessos
+                  </h2>
                 </div>
 
-                <div className="flex items-center gap-2 text-xs text-slate-600 tabular-nums">
-                  <span>
-                    <strong className="text-slate-900">{manageStats.activeCount}</strong> ativos de{' '}
-                    <strong className="text-slate-900">{manageStats.totalCount}</strong> registros
-                  </span>
-                </div>
+                <div
+                  ref={setManageSubheaderSlot}
+                  className="flex flex-wrap items-center justify-end gap-2 flex-1 min-w-[260px]"
+                />
               </div>
             ) : viewMode === 'records' ? (
               <div className="w-full px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2.5">
@@ -1852,8 +1880,10 @@ export function App() {
             currentUser={authUser}
             isGuest={isGuest}
             guestCatalog={catalog}
+            guestReports={guestReports}
             onGuestCatalogChange={setCatalog}
             onStatsChange={setManageStats}
+            subheaderPortalTarget={manageSubheaderSlot}
             onCatalogChanged={() => {
               if (!isGuest) void fetchCatalogBundle(authToken);
             }}
@@ -2221,6 +2251,7 @@ export function App() {
                 items={form.vazamentosLista}
                 fleetOptions={fleetOptions}
                 islandOptions={islandOptions}
+                positionOptions={positionOptions}
                 collaboratorOptions={peopleWithCollaboratorsFirst}
                 onChange={(updated) =>
                   setForm((prev) => ({

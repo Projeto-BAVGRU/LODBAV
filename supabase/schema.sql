@@ -431,6 +431,224 @@ create trigger trg_catalog_islands_updated_at
   execute function public.set_updated_at();
 
 -- ----------------------------------------------------------------------------
+-- 5B. Catálogo de Posições de Pátio (Pátios 1 a 7 — Posições e Remotas)
+-- ----------------------------------------------------------------------------
+create table if not exists public.catalog_positions (
+  id uuid default gen_random_uuid() primary key,
+  codigo text not null check (length(btrim(codigo)) >= 1),
+  patio text not null default 'Pátio 1' check (length(btrim(patio)) >= 1),
+  pit text not null default '',
+  pits jsonb not null default '[]'::jsonb check (jsonb_typeof(pits) = 'array'),
+  observacoes text not null default '',
+  tipo text not null default 'posicao' check (tipo in ('posicao', 'remota')),
+  ativo boolean not null default true,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  updated_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+alter table public.catalog_positions
+  add column if not exists pit text not null default '',
+  add column if not exists pits jsonb not null default '[]'::jsonb,
+  add column if not exists observacoes text not null default '';
+
+do $$
+begin
+  update public.catalog_positions
+  set pits = '[]'::jsonb
+  where pits is null or jsonb_typeof(pits) <> 'array';
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'chk_catalog_positions_pits_array'
+      and conrelid = 'public.catalog_positions'::regclass
+  ) then
+    alter table public.catalog_positions
+      add constraint chk_catalog_positions_pits_array
+      check (jsonb_typeof(pits) = 'array');
+  end if;
+end
+$$;
+
+create unique index if not exists idx_catalog_positions_codigo_ci
+  on public.catalog_positions (upper(btrim(codigo)));
+
+create index if not exists idx_catalog_positions_patio_tipo_codigo
+  on public.catalog_positions (patio, tipo, codigo);
+
+create index if not exists idx_catalog_positions_ativo_patio_codigo
+  on public.catalog_positions (ativo, patio, codigo);
+
+drop trigger if exists trg_catalog_positions_updated_at on public.catalog_positions;
+create trigger trg_catalog_positions_updated_at
+  before update on public.catalog_positions
+  for each row
+  execute function public.set_updated_at();
+
+-- Carga inicial idempotente das 138 posições (Pátios 1 a 7)
+insert into public.catalog_positions (codigo, patio, tipo, ativo)
+values
+  -- Pátio 1 (Posições)
+  ('101L', 'Pátio 1', 'posicao', true),
+  ('101',  'Pátio 1', 'posicao', true),
+  ('101R', 'Pátio 1', 'posicao', true),
+  ('102',  'Pátio 1', 'posicao', true),
+  ('103L', 'Pátio 1', 'posicao', true),
+  ('103R', 'Pátio 1', 'posicao', true),
+  ('104',  'Pátio 1', 'posicao', true),
+  ('105L', 'Pátio 1', 'posicao', true),
+  ('105R', 'Pátio 1', 'posicao', true),
+  ('106',  'Pátio 1', 'posicao', true),
+  ('107L', 'Pátio 1', 'posicao', true),
+  ('107R', 'Pátio 1', 'posicao', true),
+  ('108L', 'Pátio 1', 'posicao', true),
+  ('108R', 'Pátio 1', 'posicao', true),
+  ('109',  'Pátio 1', 'posicao', true),
+  ('111',  'Pátio 1', 'posicao', true),
+  ('112L', 'Pátio 1', 'posicao', true),
+  ('112',  'Pátio 1', 'posicao', true),
+  ('112R', 'Pátio 1', 'posicao', true),
+  ('113',  'Pátio 1', 'posicao', true),
+  ('113L', 'Pátio 1', 'posicao', true),
+  ('113R', 'Pátio 1', 'posicao', true),
+  -- Pátio 1 (Remotas)
+  ('110',  'Pátio 1', 'remota',  true),
+  ('114',  'Pátio 1', 'remota',  true),
+  ('115',  'Pátio 1', 'remota',  true),
+
+  -- Pátio 2 (Posições)
+  ('201',  'Pátio 2', 'posicao', true),
+  ('202',  'Pátio 2', 'posicao', true),
+  ('202L', 'Pátio 2', 'posicao', true),
+  ('202R', 'Pátio 2', 'posicao', true),
+  ('203',  'Pátio 2', 'posicao', true),
+  ('204L', 'Pátio 2', 'posicao', true),
+  ('204',  'Pátio 2', 'posicao', true),
+  ('204R', 'Pátio 2', 'posicao', true),
+  ('205',  'Pátio 2', 'posicao', true),
+  ('206',  'Pátio 2', 'posicao', true),
+  ('207',  'Pátio 2', 'posicao', true),
+  ('208',  'Pátio 2', 'posicao', true),
+  ('209',  'Pátio 2', 'posicao', true),
+  ('210',  'Pátio 2', 'posicao', true),
+  ('211L', 'Pátio 2', 'posicao', true),
+  ('211',  'Pátio 2', 'posicao', true),
+  ('211R', 'Pátio 2', 'posicao', true),
+  ('212L', 'Pátio 2', 'posicao', true),
+  ('212R', 'Pátio 2', 'posicao', true),
+
+  -- Pátio 3 (Posições)
+  ('301',  'Pátio 3', 'posicao', true),
+  ('302L', 'Pátio 3', 'posicao', true),
+  ('302R', 'Pátio 3', 'posicao', true),
+  ('303L', 'Pátio 3', 'posicao', true),
+  ('303R', 'Pátio 3', 'posicao', true),
+  ('304',  'Pátio 3', 'posicao', true),
+  ('305',  'Pátio 3', 'posicao', true),
+  ('306',  'Pátio 3', 'posicao', true),
+  ('307',  'Pátio 3', 'posicao', true),
+  ('308',  'Pátio 3', 'posicao', true),
+  ('309',  'Pátio 3', 'posicao', true),
+  ('310',  'Pátio 3', 'posicao', true),
+  ('311',  'Pátio 3', 'posicao', true),
+  ('312',  'Pátio 3', 'posicao', true),
+
+  -- Pátio 4 (Posições)
+  ('401',  'Pátio 4', 'posicao', true),
+  ('402L', 'Pátio 4', 'posicao', true),
+  ('402',  'Pátio 4', 'posicao', true),
+  ('402R', 'Pátio 4', 'posicao', true),
+  ('403',  'Pátio 4', 'posicao', true),
+  ('404',  'Pátio 4', 'posicao', true),
+  ('405',  'Pátio 4', 'posicao', true),
+  ('406',  'Pátio 4', 'posicao', true),
+  ('407',  'Pátio 4', 'posicao', true),
+  ('408',  'Pátio 4', 'posicao', true),
+  ('409',  'Pátio 4', 'posicao', true),
+  ('410L', 'Pátio 4', 'posicao', true),
+  ('410R', 'Pátio 4', 'posicao', true),
+  ('411',  'Pátio 4', 'posicao', true),
+  ('411L', 'Pátio 4', 'posicao', true),
+  ('411R', 'Pátio 4', 'posicao', true),
+  ('412',  'Pátio 4', 'posicao', true),
+
+  -- Pátio 5 (Posições)
+  ('503',  'Pátio 5', 'posicao', true),
+  ('504L', 'Pátio 5', 'posicao', true),
+  ('504',  'Pátio 5', 'posicao', true),
+  ('504R', 'Pátio 5', 'posicao', true),
+  ('505',  'Pátio 5', 'posicao', true),
+  ('505R', 'Pátio 5', 'posicao', true),
+  ('506',  'Pátio 5', 'posicao', true),
+  ('507L', 'Pátio 5', 'posicao', true),
+  ('507',  'Pátio 5', 'posicao', true),
+  ('507R', 'Pátio 5', 'posicao', true),
+  ('508L', 'Pátio 5', 'posicao', true),
+  ('508R', 'Pátio 5', 'posicao', true),
+  ('509L', 'Pátio 5', 'posicao', true),
+  ('509',  'Pátio 5', 'posicao', true),
+  ('509R', 'Pátio 5', 'posicao', true),
+  ('510L', 'Pátio 5', 'posicao', true),
+  ('510R', 'Pátio 5', 'posicao', true),
+  ('510',  'Pátio 5', 'posicao', true),
+  ('511L', 'Pátio 5', 'posicao', true),
+  ('511',  'Pátio 5', 'posicao', true),
+  ('511R', 'Pátio 5', 'posicao', true),
+  ('512',  'Pátio 5', 'posicao', true),
+  ('513',  'Pátio 5', 'posicao', true),
+  -- Pátio 5 (Remotas)
+  ('501L', 'Pátio 5', 'remota',  true),
+  ('502',  'Pátio 5', 'remota',  true),
+  ('502R', 'Pátio 5', 'remota',  true),
+
+  -- Pátio 6 (Posições)
+  ('601L', 'Pátio 6', 'posicao', true),
+  ('601R', 'Pátio 6', 'posicao', true),
+  ('602L', 'Pátio 6', 'posicao', true),
+  ('602R', 'Pátio 6', 'posicao', true),
+  ('603L', 'Pátio 6', 'posicao', true),
+  ('603R', 'Pátio 6', 'posicao', true),
+  ('604L', 'Pátio 6', 'posicao', true),
+  ('604R', 'Pátio 6', 'posicao', true),
+  ('605L', 'Pátio 6', 'posicao', true),
+  ('605R', 'Pátio 6', 'posicao', true),
+  ('606L', 'Pátio 6', 'posicao', true),
+  ('606',  'Pátio 6', 'posicao', true),
+  ('606R', 'Pátio 6', 'posicao', true),
+  ('607L', 'Pátio 6', 'posicao', true),
+  ('607R', 'Pátio 6', 'posicao', true),
+  ('608L', 'Pátio 6', 'posicao', true),
+  ('608R', 'Pátio 6', 'posicao', true),
+  ('609L', 'Pátio 6', 'posicao', true),
+  ('609R', 'Pátio 6', 'posicao', true),
+  ('610L', 'Pátio 6', 'posicao', true),
+  ('610R', 'Pátio 6', 'posicao', true),
+  ('611L', 'Pátio 6', 'posicao', true),
+  ('611R', 'Pátio 6', 'posicao', true),
+  ('612L', 'Pátio 6', 'posicao', true),
+  ('612R', 'Pátio 6', 'posicao', true),
+
+  -- Pátio 7 (Posições)
+  ('701L', 'Pátio 7', 'posicao', true),
+  ('701R', 'Pátio 7', 'posicao', true),
+  ('702L', 'Pátio 7', 'posicao', true),
+  ('702R', 'Pátio 7', 'posicao', true),
+  ('703L', 'Pátio 7', 'posicao', true),
+  ('703R', 'Pátio 7', 'posicao', true),
+  ('713L', 'Pátio 7', 'posicao', true),
+  ('713R', 'Pátio 7', 'posicao', true),
+  ('714L', 'Pátio 7', 'posicao', true),
+  ('714R', 'Pátio 7', 'posicao', true),
+  ('715L', 'Pátio 7', 'posicao', true),
+  ('715R', 'Pátio 7', 'posicao', true)
+on conflict ((upper(btrim(codigo)))) do nothing;
+
+-- Preenche "Remota" nas observações das posições remotas caso ainda esteja vazio
+update public.catalog_positions
+set observacoes = 'Remota'
+where tipo = 'remota'
+  and btrim(coalesce(observacoes, '')) = '';
+
+-- ----------------------------------------------------------------------------
 -- 6. Tabela Principal de Relatórios de Turno (Versionada, Anexos e Soft Delete)
 -- ----------------------------------------------------------------------------
 create table if not exists public.shift_reports (
@@ -738,6 +956,7 @@ grant select, insert, update, delete on table
   public.member_sessions,
   public.catalog_fleets,
   public.catalog_islands,
+  public.catalog_positions,
   public.shift_reports
 to service_role;
 
@@ -750,6 +969,7 @@ revoke all on table
   public.member_sessions,
   public.catalog_fleets,
   public.catalog_islands,
+  public.catalog_positions,
   public.shift_reports,
   public.shift_report_revisions
 from public, anon, authenticated;
@@ -764,6 +984,7 @@ declare
     'member_sessions',
     'catalog_fleets',
     'catalog_islands',
+    'catalog_positions',
     'shift_reports',
     'shift_report_revisions'
   ];
@@ -800,6 +1021,7 @@ where n.nspname = 'public'
     'member_sessions',
     'catalog_fleets',
     'catalog_islands',
+    'catalog_positions',
     'shift_reports',
     'shift_report_revisions'
   )

@@ -50,6 +50,13 @@ const ENTITY_META: Record<
     col1: 'Nº da Ilha',
     col2: 'Descrição',
   },
+  positions: {
+    title: 'Posições',
+    columnsHint:
+      'Colunas esperadas: Pátio (ex.: Pátio 1), Posição (ex.: 101), Nº PIT (ex.: 101-1, 101-2, 101-3), Status e Observações',
+    col1: 'Pátio · Posição',
+    col2: 'Nº PIT · Observações',
+  },
 };
 
 export const SpreadsheetImportModal: React.FC<SpreadsheetImportModalProps> = ({
@@ -273,40 +280,54 @@ export const SpreadsheetImportModal: React.FC<SpreadsheetImportModalProps> = ({
                 </div>
               </div>
 
-              <div className="border border-slate-200 max-h-60 overflow-y-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead className="bg-emerald-900 text-white sticky top-0">
-                    <tr>
-                      <th className="py-2 px-3 font-semibold w-14">Linha</th>
-                      <th className="py-2 px-3 font-semibold">{meta.col1}</th>
-                      <th className="py-2 px-3 font-semibold">{meta.col2}</th>
-                      <th className="py-2 px-3 font-semibold w-20">Status</th>
-                      <th className="py-2 px-3 font-semibold">Validação</th>
+              <div className="border border-slate-200 rounded-md max-h-60 overflow-y-auto bg-white">
+                <table className="w-full text-left border-collapse bg-white/92 text-xs">
+                  <thead className="bg-slate-50/95 text-slate-700 sticky top-0 z-10">
+                    <tr className="border-b border-slate-200">
+                      <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider w-16 border-r border-slate-200">
+                        Linha
+                      </th>
+                      <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider border-r border-slate-200">
+                        {meta.col1}
+                      </th>
+                      <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider border-r border-slate-200">
+                        {meta.col2}
+                      </th>
+                      <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider w-24 border-r border-slate-200">
+                        Status
+                      </th>
+                      <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider">
+                        Validação
+                      </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200">
+                  <tbody className="bg-white">
                     {parsed.rows.slice(0, 100).map((row) => (
                       <tr
                         key={row.rowNumber}
-                        className={row.valid ? 'bg-white' : 'bg-red-50/70'}
+                        className={`transition-colors [&>td]:border-b [&>td]:border-slate-300/80 [&:last-child>td]:border-b-0 ${
+                          row.valid
+                            ? 'bg-white hover:bg-emerald-50/75'
+                            : 'bg-red-50/35 hover:bg-red-50/65'
+                        }`}
                       >
-                        <td className="py-1.5 px-3 font-mono-report text-slate-500 tabular-nums">
+                        <td className="py-2 px-3 align-top border-r border-slate-100 font-mono-report text-xs font-semibold text-slate-500 tabular-nums">
                           {row.rowNumber}
                         </td>
-                        <td className="py-1.5 px-3 font-medium text-slate-900">
+                        <td className="py-2 px-3 align-top border-r border-slate-100 text-xs font-semibold text-slate-900">
                           {row.displayPrimary}
                         </td>
-                        <td className="py-1.5 px-3 text-slate-700">
+                        <td className="py-2 px-3 align-top border-r border-slate-100 text-xs text-slate-700">
                           {row.displaySecondary}
                         </td>
-                        <td className="py-1.5 px-3 text-slate-600">
+                        <td className="py-2 px-3 align-top border-r border-slate-100 text-xs font-medium text-slate-700">
                           {row.displayTertiary}
                         </td>
-                        <td className="py-1.5 px-3">
+                        <td className="py-2 px-3 align-top text-xs">
                           {row.valid ? (
-                            <span className="text-emerald-800 font-medium">Pronto</span>
+                            <span className="text-emerald-800 font-semibold">Pronto</span>
                           ) : (
-                            <span className="text-red-700 font-medium">{row.error}</span>
+                            <span className="text-red-700 font-semibold">{row.error}</span>
                           )}
                         </td>
                       </tr>

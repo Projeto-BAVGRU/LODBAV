@@ -185,7 +185,7 @@ export type MemberRole =
   | 'supervisor'
   | 'lt';
 
-export type CatalogEntityKey = 'collaborators' | 'fleets' | 'islands';
+export type CatalogEntityKey = 'collaborators' | 'fleets' | 'islands' | 'positions';
 
 export interface AuthUser {
   id: string;
@@ -227,6 +227,13 @@ export interface CatalogCollaborator {
   updatedAt?: string;
 }
 
+export interface FleetEventBreakdown {
+  foraServico: number;
+  hibernacao: number;
+  liberadas: number;
+  vazamentos: number;
+}
+
 export interface CatalogFleet {
   id: string;
   codigo: string;
@@ -234,6 +241,8 @@ export interface CatalogFleet {
   numero: string;
   categoria: string;
   ativo: boolean;
+  eventCount?: number;
+  eventBreakdown?: FleetEventBreakdown;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -247,10 +256,32 @@ export interface CatalogIsland {
   updatedAt?: string;
 }
 
+export type PositionType = 'posicao' | 'remota';
+
+export interface PositionPitItem {
+  codigo: string;
+  ativo: boolean;
+  observacoes: string;
+}
+
+export interface CatalogPosition {
+  id: string;
+  codigo: string;
+  patio: string;
+  pit: string;
+  pits: PositionPitItem[];
+  observacoes: string;
+  tipo?: PositionType;
+  ativo: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface CatalogBundle {
   collaborators: CatalogCollaborator[];
   fleets: CatalogFleet[];
   islands: CatalogIsland[];
+  positions: CatalogPosition[];
 }
 
 export interface BatchImportResult {

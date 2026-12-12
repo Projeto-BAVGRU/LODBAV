@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Plus,
   Trash2,
   X,
 } from 'lucide-react';
@@ -15,14 +16,24 @@ import type {
   CatalogEntityKey,
   CatalogFleet,
   CatalogIsland,
+  CatalogPosition,
+  PositionPitItem,
 } from '../types/report';
+import { PATIO_OPTIONS } from '../data/defaultPositions';
+import {
+  formatPositionPitsSummary,
+  generateSequentialPits,
+  normalizePositionPits,
+  sanitizePitCode,
+} from '../utils/positionPits';
 import { PersonAvatar } from './PersonAvatar';
 import { uploadCatalogAvatar } from '../utils/avatarImage';
 
 export type AnyCatalogItem =
   | CatalogCollaborator
   | CatalogFleet
-  | CatalogIsland;
+  | CatalogIsland
+  | CatalogPosition;
 
 interface CatalogItemModalProps {
   isOpen: boolean;
@@ -40,6 +51,7 @@ const ENTITY_SINGULAR: Record<CatalogEntityKey, string> = {
   collaborators: 'Colaborador',
   fleets: 'Frota',
   islands: 'Ilha',
+  positions: 'Posição',
 };
 
 const ROLE_OPTIONS = [
@@ -132,6 +144,10 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
   const [numero, setNumero] = useState('');
   const [descricao, setDescricao] = useState('');
 
+  const [patio, setPatio] = useState<string>('Pátio 1');
+  const [pits, setPits] = useState<PositionPitItem[]>([]);
+  const [observacoes, setObservacoes] = useState('');
+
   const [ativo, setAtivo] = useState(true);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -155,6 +171,9 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
       setCategoria('');
       setNumero('');
       setDescricao('');
+      setPatio('Pátio 1');
+      setPits([]);
+      setObservacoes('');
       setAtivo(true);
       return;
     }
@@ -173,10 +192,16 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
       const f = editingItem as CatalogFleet;
       setCodigo(f.codigo);
       setCategoria(f.categoria ?? '');
-    } else {
+    } else if (entity === 'islands') {
       const i = editingItem as CatalogIsland;
       setNumero(i.numero);
       setDescricao(i.descricao ?? '');
+    } else {
+      const p = editingItem as CatalogPosition;
+      setCodigo(p.codigo);
+      setPatio(p.patio || 'Pátio 1');
+      setPits(normalizePositionPits(p.pits, p.pit));
+      setObservacoes(p.observacoes ?? '');
     }
   }, [isOpen, entity, editingItem]);
 
@@ -255,7 +280,7 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
         categoria: categoria.trim(),
         ativo,
       };
-    } else {
+    } else if (entity === 'islands') {
       if (!numero.trim()) {
         setErrorMsg('Informe o número da ilha (ex.: 01).');
         return;
@@ -263,6 +288,21 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
       payload = {
         numero: numero.trim().toUpperCase(),
         descricao: descricao.trim(),
+        ativo,
+      };
+    } else {
+      const cleanCodigo = codigo.trim().toUpperCase().replace(/\s+/g, '');
+      if (!cleanCodigo) {
+        setErrorMsg('Informe o código da posição (ex.: 101L, 204, 502R).');
+        return;
+      }
+      const cleanPits = normalizePositionPits(pits);
+      payload = {
+        codigo: cleanCodigo,
+        patio: patio.trim() || 'Pátio 1',
+        pits: cleanPits,
+        pit: formatPositionPitsSummary(cleanPits),
+        observacoes: observacoes.trim(),
         ativo,
       };
     }
@@ -323,7 +363,9 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
           <h2 className="text-sm font-bold tracking-tight">
             {isEditing
               ? `Editar ${ENTITY_SINGULAR[entity]}`
-              : `Novo ${ENTITY_SINGULAR[entity]}`}
+              : entity === 'positions' || entity === 'fleets' || entity === 'islands'
+                ? `Nova ${ENTITY_SINGULAR[entity]}`
+                : `Novo ${ENTITY_SINGULAR[entity]}`}
           </h2>
           <button
             type="button"
@@ -664,6 +706,195 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
                   value={descricao}
                   onChange={(e) => setDescricao(e.target.value)}
                   placeholder="Descrição"
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                />
+              </div>
+            </>
+          )}
+
+          {entity === 'positions' && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Pátio
+                  </label>
+                  <select
+                    value={patio}
+                    onChange={(e) => setPatio(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 cursor-pointer"
+                  >
+                    {PATIO_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                    {patio && !(PATIO_OPTIONS as readonly string[]).includes(patio) && (
+                      <option value={patio}>{patio}</option>
+                    )}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Posição <span className="text-red-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    maxLength={20}
+                    value={codigo}
+                    onChange={(e) =>
+                      setCodigo(e.target.value.toUpperCase().replace(/\s+/g, ''))
+                    }
+                    placeholder="Ex.: 101L, 204, 502R"
+                    className="w-full px-3 py-2 text-sm font-mono-report uppercase bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-1 border-t border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Nº PIT ({pits.length})
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-slate-400">Gerar:</span>
+                    {[2, 3].map((qty) => (
+                      <button
+                        key={qty}
+                        type="button"
+                        onClick={() =>
+                          setPits((prev) =>
+                            generateSequentialPits(codigo || 'POS', qty, prev)
+                          )
+                        }
+                        className="px-2 py-1 text-[11px] font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded transition cursor-pointer"
+                      >
+                        {qty} PITs
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPits((prev) => {
+                          if (prev.length >= 20) return prev;
+                          const base = sanitizePitCode(codigo);
+                          const nextNum = prev.length + 1;
+                          const suggested = base ? `${base}-${nextNum}` : '';
+                          return [
+                            ...prev,
+                            { codigo: suggested, ativo: true, observacoes: '' },
+                          ];
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded transition cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      Adicionar
+                    </button>
+                  </div>
+                </div>
+
+                {pits.length === 0 ? (
+                  <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                    Nenhum PIT cadastrado (ex.: posição remota). Use os botões acima para gerar ou adicionar PITs individuais.
+                  </p>
+                ) : (
+                  <div className="space-y-2 max-h-56 overflow-y-auto pr-0.5">
+                    {pits.map((pitItem, idx) => (
+                      <div
+                        key={idx}
+                        className={`p-2 rounded-lg border space-y-1.5 ${
+                          pitItem.ativo
+                            ? 'bg-slate-50/70 border-slate-200'
+                            : 'bg-amber-50/60 border-amber-300/80'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            maxLength={24}
+                            value={pitItem.codigo}
+                            onChange={(e) => {
+                              const nextCode = e.target.value
+                                .toUpperCase()
+                                .replace(/\s+/g, '');
+                              setPits((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, codigo: nextCode } : row
+                                )
+                              );
+                            }}
+                            placeholder={`Ex.: ${codigo || '101'}-${idx + 1}`}
+                            className={`w-28 px-2.5 py-1.5 text-xs font-mono-report font-semibold uppercase bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700 ${
+                              pitItem.ativo
+                                ? 'text-slate-900'
+                                : 'text-amber-900 line-through'
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPits((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, ativo: !row.ativo } : row
+                                )
+                              )
+                            }
+                            className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-md border transition cursor-pointer whitespace-nowrap ${
+                              pitItem.ativo
+                                ? 'bg-white border-emerald-300 text-emerald-800 hover:bg-emerald-50'
+                                : 'bg-amber-100 border-amber-400 text-amber-900 hover:bg-amber-200/80'
+                            }`}
+                          >
+                            {pitItem.ativo ? 'Ativo' : 'Interditado'}
+                          </button>
+                          <div className="flex-1" />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPits((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label="Remover PIT"
+                            title="Remover PIT"
+                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          maxLength={160}
+                          value={pitItem.observacoes}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setPits((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, observacoes: val } : row
+                              )
+                            );
+                          }}
+                          placeholder="Observação deste PIT (opcional — ex.: Em manutenção, vazamento)"
+                          className="w-full px-2.5 py-1 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Observações da Posição (opcional)
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={240}
+                  value={observacoes}
+                  onChange={(e) => setObservacoes(e.target.value)}
+                  placeholder="Ex.: Remota, observação operacional..."
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700"
                 />
               </div>

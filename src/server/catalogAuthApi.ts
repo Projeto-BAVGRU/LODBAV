@@ -8,8 +8,22 @@ import type {
   CatalogEntityKey,
   CatalogFleet,
   CatalogIsland,
+  CatalogPosition,
+  PositionType,
   PublicLoginMember,
 } from '../types/report';
+import {
+  DEFAULT_POSITIONS,
+  comparePositionNatural,
+} from '../data/defaultPositions';
+import {
+  formatPositionPitsSummary,
+  normalizePositionPits,
+} from '../utils/positionPits';
+import {
+  attachFleetEventStats,
+  type FleetReportEventSource,
+} from '../utils/fleetStats';
 import {
   cleanEnvValue,
   getKeyFormat,
@@ -35,6 +49,7 @@ const VALID_ENTITIES = new Set<CatalogEntityKey>([
   'collaborators',
   'fleets',
   'islands',
+  'positions',
 ]);
 
 // ============================================================================
@@ -417,6 +432,26 @@ interface DBIslandRow {
   updated_at?: string;
 }
 
+interface DBPositionRow {
+  id: string;
+  codigo: string;
+  patio: string;
+  tipo?: string;
+  pit?: string | null;
+  pits?: unknown;
+  observacoes?: string | null;
+  ativo: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+const POSITION_SELECT_FULL =
+  'id, codigo, patio, tipo, pit, pits, observacoes, ativo, created_at, updated_at';
+const POSITION_SELECT_V2 =
+  'id, codigo, patio, tipo, pit, observacoes, ativo, created_at, updated_at';
+const POSITION_SELECT_LEGACY =
+  'id, codigo, patio, tipo, ativo, created_at, updated_at';
+
 const COLLABORATOR_SELECT =
   'id, nome, nome_completo, iso, funcao, access_profile, avatar_url, pin_hash, ativo, created_at, updated_at';
 
@@ -470,6 +505,81 @@ function mapIsland(row: DBIslandRow): CatalogIsland {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+function normalizePositionCode(raw: unknown): string {
+  return sanitizeText(raw ?? '', 20)
+    .toUpperCase()
+    .replace(/\s+/g, '');
+}
+
+function normalizePatioLabel(raw: unknown): string {
+  const clean = sanitizeText(raw ?? '', 40);
+  if (!clean) return 'Pátio 1';
+  const m = clean.match(/(\d+)/);
+  if (m && /^p[aá]tio\s*\d+$/i.test(clean)) {
+    return `Pátio ${parseInt(m[1], 10)}`;
+  }
+  if (/^\d+$/.test(clean)) {
+    return `Pátio ${parseInt(clean, 10)}`;
+  }
+  return clean;
+}
+
+function normalizePositionType(raw: unknown): PositionType {
+  const norm = normalizeKey(String(raw ?? ''));
+  if (norm.includes('remot')) return 'remota';
+  return 'posicao';
+}
+
+function normalizePositionPit(raw: unknown): string {
+  return sanitizeText(raw ?? '', 120).toUpperCase();
+}
+
+function normalizePositionObservacoes(raw: unknown): string {
+  return sanitizeText(raw ?? '', 240);
+}
+
+function mapPosition(row: DBPositionRow): CatalogPosition {
+  const tipo = normalizePositionType(row.tipo);
+  const observacoes =
+    row.observacoes !== undefined && row.observacoes !== null
+      ? normalizePositionObservacoes(row.observacoes)
+      : tipo === 'remota'
+        ? 'Remota'
+        : '';
+  const pits = normalizePositionPits(row.pits, row.pit);
+  const pitSummary =
+    pits.length > 0 ? formatPositionPitsSummary(pits) : normalizePositionPit(row.pit);
+  return {
+    id: row.id,
+    codigo: normalizePositionCode(row.codigo),
+    patio: normalizePatioLabel(row.patio),
+    pit: pitSummary,
+    pits,
+    observacoes,
+    tipo,
+    ativo: Boolean(row.ativo),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function isMissingRelationError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('does not exist') ||
+    lower.includes('could not find the table') ||
+    lower.includes('schema cache')
+  );
+}
+
+function isMissingColumnError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    (lower.includes('column') && lower.includes('does not exist')) ||
+    (lower.includes('could not find') && lower.includes('column'))
+  );
 }
 
 function isDuplicateError(message: string): boolean {
@@ -1043,7 +1153,7 @@ export async function handleGetCatalogBundle(
   const auth = await requireAuthenticatedMember(env, authHeader);
   if ('errorResult' in auth) return auth.errorResult;
 
-  const [collaboratorsRes, fleetsRes, islandsRes] = await Promise.all([
+  const [collaboratorsRes, fleetsRes, islandsRes, positionsRes] = await Promise.all([
     auth.client
       .from('catalog_collaborators')
       .select(COLLABORATOR_SELECT)
@@ -1059,6 +1169,12 @@ export async function handleGetCatalogBundle(
       .select('id, numero, descricao, ativo')
       .eq('ativo', true)
       .order('numero', { ascending: true }),
+    auth.client
+      .from('catalog_positions')
+      .select('id, codigo, patio, tipo, pit, pits, observacoes, ativo')
+      .eq('ativo', true)
+      .order('patio', { ascending: true })
+      .order('codigo', { ascending: true }),
   ]);
 
   const firstErr = collaboratorsRes.error || fleetsRes.error || islandsRes.error;
@@ -1070,12 +1186,45 @@ export async function handleGetCatalogBundle(
     .map(mapIsland)
     .sort((a, b) => compareIslandNatural(a.numero, b.numero));
 
+  let positionsRows: DBPositionRow[] | null = null;
+  if (!positionsRes.error) {
+    positionsRows = (positionsRes.data ?? []) as DBPositionRow[];
+  } else if (isMissingColumnError(positionsRes.error.message)) {
+    const v2Res = await auth.client
+      .from('catalog_positions')
+      .select('id, codigo, patio, tipo, pit, observacoes, ativo')
+      .eq('ativo', true)
+      .order('patio', { ascending: true })
+      .order('codigo', { ascending: true });
+    if (!v2Res.error) {
+      positionsRows = (v2Res.data ?? []) as DBPositionRow[];
+    } else if (isMissingColumnError(v2Res.error.message)) {
+      const legacyRes = await auth.client
+        .from('catalog_positions')
+        .select('id, codigo, patio, tipo, ativo')
+        .eq('ativo', true)
+        .order('patio', { ascending: true })
+        .order('codigo', { ascending: true });
+      if (!legacyRes.error) {
+        positionsRows = (legacyRes.data ?? []) as DBPositionRow[];
+      }
+    }
+  }
+
+  const positions =
+    positionsRows !== null
+      ? positionsRows.map(mapPosition).sort(comparePositionNatural)
+      : positionsRes.error && isMissingRelationError(positionsRes.error.message)
+        ? DEFAULT_POSITIONS
+        : [];
+
   const bundle: CatalogBundle = {
     collaborators: ((collaboratorsRes.data ?? []) as DBCollaboratorRow[]).map(
       mapCollaborator
     ),
     fleets: ((fleetsRes.data ?? []) as DBFleetRow[]).map(mapFleet),
     islands,
+    positions,
   };
 
   return { status: 200, body: { catalog: bundle } };
@@ -1115,10 +1264,88 @@ export async function handleListCatalogEntity(
     if (error) {
       return { status: 500, body: { error: mapSchemaError(error.message) } };
     }
+
+    const mappedFleets = ((data ?? []) as DBFleetRow[]).map(mapFleet);
+    const reportRows: FleetReportEventSource[] = [];
+    const pageSize = 1000;
+
+    for (let page = 0; page < 20; page++) {
+      const from = page * pageSize;
+      const to = from + pageSize - 1;
+      const { data: reportsPage, error: reportsErr } = await auth.client
+        .from('shift_reports')
+        .select('frotas_fora_servico, frotas_hibernacao, frotas_liberadas, vazamentos_lista')
+        .is('deleted_at', null)
+        .range(from, to);
+
+      if (reportsErr || !Array.isArray(reportsPage)) {
+        break;
+      }
+
+      reportRows.push(...(reportsPage as FleetReportEventSource[]));
+      if (reportsPage.length < pageSize) {
+        break;
+      }
+    }
+
     return {
       status: 200,
-      body: { items: ((data ?? []) as DBFleetRow[]).map(mapFleet) },
+      body: { items: attachFleetEventStats(mappedFleets, reportRows) },
     };
+  }
+
+  if (entity === 'positions') {
+    const { data, error } = await auth.client
+      .from('catalog_positions')
+      .select(POSITION_SELECT_FULL)
+      .order('ativo', { ascending: false })
+      .order('patio', { ascending: true })
+      .order('codigo', { ascending: true });
+
+    let rows: DBPositionRow[] | null = null;
+    if (!error) {
+      rows = (data ?? []) as DBPositionRow[];
+    } else if (isMissingColumnError(error.message)) {
+      const v2 = await auth.client
+        .from('catalog_positions')
+        .select(POSITION_SELECT_V2)
+        .order('ativo', { ascending: false })
+        .order('patio', { ascending: true })
+        .order('codigo', { ascending: true });
+      if (!v2.error) {
+        rows = (v2.data ?? []) as DBPositionRow[];
+      } else if (isMissingColumnError(v2.error.message)) {
+        const legacy = await auth.client
+          .from('catalog_positions')
+          .select(POSITION_SELECT_LEGACY)
+          .order('ativo', { ascending: false })
+          .order('patio', { ascending: true })
+          .order('codigo', { ascending: true });
+        if (legacy.error) {
+          if (isMissingRelationError(legacy.error.message)) {
+            return { status: 200, body: { items: DEFAULT_POSITIONS, fallbackSeed: true } };
+          }
+          return { status: 500, body: { error: mapSchemaError(legacy.error.message) } };
+        }
+        rows = (legacy.data ?? []) as DBPositionRow[];
+      } else if (isMissingRelationError(v2.error.message)) {
+        return { status: 200, body: { items: DEFAULT_POSITIONS, fallbackSeed: true } };
+      } else {
+        return { status: 500, body: { error: mapSchemaError(v2.error.message) } };
+      }
+    } else if (isMissingRelationError(error.message)) {
+      return { status: 200, body: { items: DEFAULT_POSITIONS, fallbackSeed: true } };
+    } else {
+      return { status: 500, body: { error: mapSchemaError(error.message) } };
+    }
+
+    const items = rows
+      .map(mapPosition)
+      .sort((a, b) => {
+        if (a.ativo !== b.ativo) return a.ativo ? -1 : 1;
+        return comparePositionNatural(a, b);
+      });
+    return { status: 200, body: { items } };
   }
 
   const { data, error } = await auth.client
@@ -1299,6 +1526,48 @@ export async function handleCreateCatalogEntity(
       return { status: 500, body: { error: mapSchemaError(error.message) } };
     }
     return { status: 201, body: { item: mapFleet(data as DBFleetRow) } };
+  }
+
+  if (entity === 'positions') {
+    const codigo = normalizePositionCode(body.codigo);
+    const patio = normalizePatioLabel(body.patio);
+    const pits = normalizePositionPits(body.pits, body.pit);
+    const pit = formatPositionPitsSummary(pits);
+    const observacoes = normalizePositionObservacoes(body.observacoes);
+    const tipo =
+      body.tipo !== undefined
+        ? normalizePositionType(body.tipo)
+        : normalizeKey(observacoes).includes('remot')
+          ? 'remota'
+          : 'posicao';
+    if (!codigo) {
+      return { status: 400, body: { error: 'Informe o código da posição (ex.: 101L).' } };
+    }
+    const { data, error } = await auth.client
+      .from('catalog_positions')
+      .insert({ codigo, patio, pit, pits, observacoes, tipo, ativo })
+      .select(POSITION_SELECT_FULL)
+      .single();
+
+    if (error) {
+      if (isDuplicateError(error.message)) {
+        return {
+          status: 409,
+          body: { error: `Posição "${codigo}" já está cadastrada.` },
+        };
+      }
+      if (isMissingColumnError(error.message)) {
+        return {
+          status: 500,
+          body: {
+            error:
+              'A coluna "pits" ainda não foi criada no Supabase. Execute o SQL de atualização da tabela catalog_positions.',
+          },
+        };
+      }
+      return { status: 500, body: { error: mapSchemaError(error.message) } };
+    }
+    return { status: 201, body: { item: mapPosition(data as DBPositionRow) } };
   }
 
   // islands
@@ -1639,6 +1908,64 @@ export async function handleUpdateCatalogEntity(
     return { status: 200, body: { item: mapFleet(data as DBFleetRow) } };
   }
 
+  if (entity === 'positions') {
+    const updateData: Record<string, unknown> = {};
+    if (body.codigo !== undefined) {
+      const codigo = normalizePositionCode(body.codigo);
+      if (!codigo) {
+        return { status: 400, body: { error: 'Informe um código de posição válido.' } };
+      }
+      updateData.codigo = codigo;
+    }
+    if (body.patio !== undefined) {
+      updateData.patio = normalizePatioLabel(body.patio);
+    }
+    if (body.pits !== undefined || body.pit !== undefined) {
+      const pits = normalizePositionPits(body.pits, body.pit);
+      updateData.pits = pits;
+      updateData.pit = formatPositionPitsSummary(pits);
+    }
+    if (body.observacoes !== undefined) {
+      updateData.observacoes = normalizePositionObservacoes(body.observacoes);
+    }
+    if (body.tipo !== undefined) {
+      updateData.tipo = normalizePositionType(body.tipo);
+    }
+    if (body.ativo !== undefined) {
+      updateData.ativo = Boolean(body.ativo);
+    }
+
+    const { data, error } = await auth.client
+      .from('catalog_positions')
+      .update(updateData)
+      .eq('id', id)
+      .select(POSITION_SELECT_FULL)
+      .maybeSingle();
+
+    if (error) {
+      if (isDuplicateError(error.message)) {
+        return {
+          status: 409,
+          body: { error: 'Já existe uma posição cadastrada com este código.' },
+        };
+      }
+      if (isMissingColumnError(error.message)) {
+        return {
+          status: 500,
+          body: {
+            error:
+              'A coluna "pits" ainda não foi criada no Supabase. Execute o SQL de atualização da tabela catalog_positions.',
+          },
+        };
+      }
+      return { status: 500, body: { error: mapSchemaError(error.message) } };
+    }
+    if (!data) {
+      return { status: 404, body: { error: 'Posição não encontrada.' } };
+    }
+    return { status: 200, body: { item: mapPosition(data as DBPositionRow) } };
+  }
+
   // islands
   const updateData: Record<string, unknown> = {};
   if (body.numero !== undefined) {
@@ -1749,7 +2076,12 @@ export async function handleDeleteCatalogEntity(
     return { status: 200, body: { deleted: true, id: data.id } };
   }
 
-  const table = entity === 'fleets' ? 'catalog_fleets' : 'catalog_islands';
+  const table =
+    entity === 'fleets'
+      ? 'catalog_fleets'
+      : entity === 'positions'
+        ? 'catalog_positions'
+        : 'catalog_islands';
 
   const { data, error } = await auth.client
     .from(table)
@@ -2143,6 +2475,77 @@ export async function handleImportCatalogEntity(
     if (toInsert.length > 0) {
       const { error: insErr } = await auth.client
         .from('catalog_fleets')
+        .insert(toInsert);
+      if (insErr) {
+        return { status: 500, body: { error: mapSchemaError(insErr.message) } };
+      }
+      summary.created += toInsert.length;
+    }
+    return { status: 200, body: { result: summary } };
+  }
+
+  if (entity === 'positions') {
+    const { data: existingRows, error: fetchErr } = await auth.client
+      .from('catalog_positions')
+      .select('id, codigo');
+    if (fetchErr) {
+      return { status: 500, body: { error: mapSchemaError(fetchErr.message) } };
+    }
+    const existingMap = new Map<string, string>();
+    for (const r of (existingRows ?? []) as { id: string; codigo: string }[]) {
+      existingMap.set(r.codigo.trim().toUpperCase(), r.id);
+    }
+
+    const toInsert: Record<string, unknown>[] = [];
+    const seenInBatch = new Set<string>();
+
+    for (let idx = 0; idx < rows.length; idx++) {
+      const rowNum = idx + 1;
+      const rec = rows[idx] as Record<string, unknown>;
+      const codigo = normalizePositionCode(rec?.codigo);
+      const patio = normalizePatioLabel(rec?.patio);
+      const pits = normalizePositionPits(rec?.pits, rec?.pit);
+      const pit = formatPositionPitsSummary(pits);
+      const observacoes = normalizePositionObservacoes(rec?.observacoes);
+      const tipo =
+        rec?.tipo !== undefined
+          ? normalizePositionType(rec.tipo)
+          : normalizeKey(observacoes).includes('remot')
+            ? 'remota'
+            : 'posicao';
+      const ativo = rec?.ativo === undefined ? true : Boolean(rec.ativo);
+
+      if (!codigo) {
+        summary.skipped++;
+        summary.errors.push({ row: rowNum, reason: 'Código da posição ausente.' });
+        continue;
+      }
+      if (seenInBatch.has(codigo)) {
+        summary.skipped++;
+        continue;
+      }
+      seenInBatch.add(codigo);
+
+      const existingId = existingMap.get(codigo);
+      if (existingId) {
+        const { error: updErr } = await auth.client
+          .from('catalog_positions')
+          .update({ codigo, patio, pit, pits, observacoes, tipo, ativo })
+          .eq('id', existingId);
+        if (updErr) {
+          summary.skipped++;
+          summary.errors.push({ row: rowNum, reason: updErr.message });
+        } else {
+          summary.updated++;
+        }
+      } else {
+        toInsert.push({ codigo, patio, pit, pits, observacoes, tipo, ativo });
+      }
+    }
+
+    if (toInsert.length > 0) {
+      const { error: insErr } = await auth.client
+        .from('catalog_positions')
         .insert(toInsert);
       if (insErr) {
         return { status: 500, body: { error: mapSchemaError(insErr.message) } };

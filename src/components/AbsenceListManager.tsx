@@ -136,26 +136,28 @@ export const AbsenceListManager: React.FC<AbsenceListManagerProps> = ({
       </div>
 
       {items.length > 0 && (
-        <div className="rounded-xl bg-white overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead className="bg-slate-50">
+        <div className="border border-slate-200 rounded-md bg-white overflow-x-auto">
+          <table className="w-full text-left border-collapse bg-white/92">
+            <thead className="bg-slate-50/80 text-slate-700">
               <tr className="border-b border-slate-200">
-                <th className="py-2.5 pl-3.5 pr-3 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                <th className="py-2.5 pl-3.5 pr-3 text-[11px] font-semibold uppercase tracking-wider border-r border-slate-200 whitespace-nowrap">
                   Nome do colaborador
                 </th>
-                <th className="py-2.5 px-3 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider border-r border-slate-200 whitespace-nowrap">
                   Ausência
                 </th>
-                <th className="py-2.5 px-3 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider border-r border-slate-200 whitespace-nowrap">
                   Motivo
                 </th>
-                <th className="py-2.5 px-3 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider border-r border-slate-200 whitespace-nowrap">
                   Hr. de Saída
                 </th>
-                <th className="py-2.5 pl-2 pr-3 w-16" aria-label="Ações" />
+                <th className="py-2.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-center w-24">
+                  Ações
+                </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="bg-white">
               {items.map((item) => {
                 const meta = getReasonMeta(item.motivo);
                 if (editingId === item.id) {
@@ -266,47 +268,52 @@ export const AbsenceListManager: React.FC<AbsenceListManagerProps> = ({
                 }
 
                 return (
-                  <tr key={item.id} className="text-sm align-middle">
-                    <td className="py-2.5 pl-3.5 pr-3 font-semibold text-slate-900">
+                  <tr
+                    key={item.id}
+                    className="transition-colors [&>td]:border-b [&>td]:border-slate-300/80 [&:last-child>td]:border-b-0 bg-white hover:bg-emerald-50/75"
+                  >
+                    <td className="py-2.5 pl-3.5 pr-3 align-top border-r border-slate-100 text-xs font-semibold text-slate-900">
                       {item.nome}
                     </td>
                     <td
-                      className={`py-2.5 px-3 font-medium whitespace-nowrap ${meta.textClass}`}
+                      className={`py-2.5 px-3 align-top border-r border-slate-100 text-xs font-semibold whitespace-nowrap ${meta.textClass}`}
                     >
                       {meta.label}
                     </td>
-                    <td className="py-2.5 px-3 text-slate-700">
+                    <td className="py-2.5 px-3 align-top border-r border-slate-100 text-xs text-slate-700">
                       {item.observacao ? (
                         item.observacao
                       ) : (
-                        <span className="text-slate-400">—</span>
+                        <span className="text-slate-300">—</span>
                       )}
                     </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">
+                    <td className="py-2.5 px-3 align-top border-r border-slate-100 text-xs tabular-nums whitespace-nowrap">
                       {item.motivo === 'saida_turno' && item.horarioSaida ? (
-                        <span className="inline-flex items-center gap-1.5 text-slate-800 font-medium">
+                        <span className="inline-flex items-center gap-1.5 text-slate-800 font-semibold">
                           <span>{item.horarioSaida}</span>
                           <Clock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                         </span>
                       ) : (
-                        <span className="text-slate-400">—</span>
+                        <span className="text-slate-300">—</span>
                       )}
                     </td>
-                    <td className="py-2.5 pl-2 pr-3">
-                      <div className="flex items-center justify-end gap-1">
+                    <td className="p-0 h-px align-top whitespace-nowrap cursor-default border-l border-slate-200">
+                      <div className="flex items-stretch h-full w-full divide-x divide-white/25">
                         <button
                           type="button"
                           onClick={() => startEdit(item)}
-                          className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-slate-200/70 rounded transition cursor-pointer"
+                          aria-label="Editar"
                           title="Editar"
+                          className="flex-1 min-w-[36px] px-2 inline-flex items-center justify-center bg-yellow-400 hover:bg-yellow-500 text-slate-900 transition-colors cursor-pointer"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleRemove(item.id)}
-                          className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded transition cursor-pointer"
+                          aria-label="Remover"
                           title="Remover"
+                          className="flex-1 min-w-[36px] px-2 inline-flex items-center justify-center bg-red-600 hover:bg-red-700 text-white transition-colors cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

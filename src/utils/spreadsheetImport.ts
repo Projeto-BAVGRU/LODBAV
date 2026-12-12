@@ -1,5 +1,9 @@
 import { readSheet } from 'read-excel-file/browser';
 import type { AccessProfile, CatalogEntityKey } from '../types/report';
+import {
+  formatPositionPitsSummary,
+  normalizePositionPits,
+} from './positionPits';
 
 export interface ParsedImportRow {
   rowNumber: number;
@@ -242,6 +246,12 @@ export async function parseCatalogSpreadsheet(
     'prefixo',
     'numero',
     'ilha',
+    'posicao',
+    'patio',
+    'pit',
+    'npit',
+    'observacoes',
+    'observacao',
     'categoria',
     'descricao',
     'status',
@@ -391,28 +401,76 @@ export async function parseCatalogSpreadsheet(
       return;
     }
 
-    // islands
-    const numIdx = hasHeaderRow
-      ? findColumnIndex(headers, ['numero', 'ilha', 'codigo', 'num'])
+    if (entity === 'islands') {
+      const numIdx = hasHeaderRow
+        ? findColumnIndex(headers, ['numero', 'ilha', 'codigo', 'num'])
+        : 0;
+      const descIdx = hasHeaderRow
+        ? findColumnIndex(headers, ['descricao', 'local', 'observacao', 'setor'])
+        : 1;
+      const statusIdx = hasHeaderRow
+        ? findColumnIndex(headers, ['status', 'ativo', 'situacao'])
+        : 2;
+
+      const numero = cleanCell(cols[numIdx >= 0 ? numIdx : 0], 20).toUpperCase();
+      const descricao = descIdx >= 0 ? cleanCell(cols[descIdx], 120) : '';
+      const statusStr = statusIdx >= 0 ? cleanCell(cols[statusIdx], 20) : '';
+      const ativo = parseBooleanStatus(statusStr);
+
+      const error = !numero ? 'Número da ilha ausente' : undefined;
+      parsed.push({
+        rowNumber,
+        data: { numero, descricao, ativo },
+        displayPrimary: numero || '—',
+        displaySecondary: descricao || '—',
+        displayTertiary: ativo ? 'Ativo' : 'Inativo',
+        valid: !error,
+        error,
+      });
+      return;
+    }
+
+    // positions
+    const patioIdx = hasHeaderRow
+      ? findColumnIndex(headers, ['patio', 'area', 'setor'])
       : 0;
-    const descIdx = hasHeaderRow
-      ? findColumnIndex(headers, ['descricao', 'local', 'observacao', 'setor'])
+    const codeIdx = hasHeaderRow
+      ? findColumnIndex(headers, ['posicao', 'codigo', 'numero', 'stand', 'gate'])
       : 1;
+    const pitIdx = hasHeaderRow
+      ? findColumnIndex(headers, ['npit', 'numeropit', 'pit', 'hidrante'])
+      : 2;
     const statusIdx = hasHeaderRow
       ? findColumnIndex(headers, ['status', 'ativo', 'situacao'])
-      : 2;
+      : 3;
+    const obsIdx = hasHeaderRow
+      ? findColumnIndex(headers, ['observacoes', 'observacao', 'obs', 'notas', 'tipo'])
+      : 4;
 
-    const numero = cleanCell(cols[numIdx >= 0 ? numIdx : 0], 20).toUpperCase();
-    const descricao = descIdx >= 0 ? cleanCell(cols[descIdx], 120) : '';
+    const rawPatio = patioIdx >= 0 ? cleanCell(cols[patioIdx], 40) : '';
+    const patioMatch = rawPatio.match(/(\d+)/);
+    const patio = patioMatch ? `Pátio ${patioMatch[1]}` : rawPatio || 'Pátio 1';
+    const codigo = cleanCell(cols[codeIdx >= 0 ? codeIdx : 1], 20)
+      .toUpperCase()
+      .replace(/\s+/g, '');
+    const rawPit = pitIdx >= 0 ? cleanCell(cols[pitIdx], 120) : '';
+    const pits = normalizePositionPits(undefined, rawPit);
+    const pit = formatPositionPitsSummary(pits);
     const statusStr = statusIdx >= 0 ? cleanCell(cols[statusIdx], 20) : '';
     const ativo = parseBooleanStatus(statusStr);
+    const observacoes = obsIdx >= 0 ? cleanCell(cols[obsIdx], 240) : '';
 
-    const error = !numero ? 'Número da ilha ausente' : undefined;
+    const error = !codigo ? 'Código da posição ausente' : undefined;
+    const secondaryParts = [
+      pit ? `PIT ${pit}` : null,
+      observacoes || null,
+    ].filter(Boolean);
+
     parsed.push({
       rowNumber,
-      data: { numero, descricao, ativo },
-      displayPrimary: numero || '—',
-      displaySecondary: descricao || '—',
+      data: { patio, codigo, pit, pits, observacoes, ativo },
+      displayPrimary: codigo ? `${patio} · ${codigo}` : '—',
+      displaySecondary: secondaryParts.join(' · ') || '—',
       displayTertiary: ativo ? 'Ativo' : 'Inativo',
       valid: !error,
       error,
@@ -446,6 +504,11 @@ export function downloadCatalogCsvTemplate(entity: CatalogEntityKey): void {
       filename: 'modelo_ilhas.csv',
       content:
         'Numero;Descricao;Status\n01;Ilha 01 - Pátio Principal;Ativo\n02;Ilha 02 - Pátio Principal;Ativo\n',
+    },
+    positions: {
+      filename: 'modelo_posicoes.csv',
+      content:
+        'Patio;Posicao;N_PIT;Status;Observacoes\nPátio 1;101;101-1, 101-2, 101-3;Ativo;\nPátio 1;102;102-1, 102-2;Ativo;\nPátio 1;110;;Ativo;Remota\n',
     },
   };
 
