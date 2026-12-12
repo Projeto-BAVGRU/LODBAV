@@ -176,9 +176,14 @@ export interface ReportsRegistryCounts {
 // Governança, Acesso por PIN e Catálogos Mestres Unificados
 // ============================================================================
 
-export type AccessProfile = 'superadmin' | 'admin' | 'user';
+export type AccessProfile = 'admin' | 'editor' | 'none';
 
-export type MemberRole = AccessProfile | 'supervisor' | 'lt';
+export type MemberRole =
+  | AccessProfile
+  | 'superadmin'
+  | 'user'
+  | 'supervisor'
+  | 'lt';
 
 export type CatalogEntityKey = 'collaborators' | 'fleets' | 'islands';
 
@@ -213,8 +218,8 @@ export interface CatalogCollaborator {
   nome: string; // Nome de guerra
   nomeCompleto: string;
   iso: string | null; // 4 dígitos numéricos somente
-  funcao: string; // Cargo operacional (Supervisor, LT, Operador, etc.)
-  accessProfile: AccessProfile; // superadmin | admin | user
+  funcao: string; // Cargo operacional (Operador, Líder de Turno (LT), Supervisor, Gerência)
+  accessProfile: AccessProfile; // admin | editor | none
   hasPin: boolean;
   avatarUrl: string | null;
   ativo: boolean;

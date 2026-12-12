@@ -53,9 +53,9 @@ const TABS: { key: CatalogEntityKey; label: string; addLabel: string }[] = [
 ];
 
 export function formatAccessProfileLabel(profile: AccessProfile): string {
-  if (profile === 'superadmin') return 'Super-Administrador';
   if (profile === 'admin') return 'Administrador';
-  return 'Colaborador';
+  if (profile === 'editor') return 'Editor';
+  return 'Sem Acesso';
 }
 
 type CollaboratorRoleFilter =
@@ -76,12 +76,41 @@ const COLLABORATOR_ROLE_FILTERS: {
   { key: 'operador', label: 'Operadores', description: 'Equipe operacional' },
 ];
 
+const FUNCAO_OPTIONS = [
+  'Operador',
+  'Líder de Turno (LT)',
+  'Supervisor',
+  'Gerência',
+] as const;
+
 function normalizeSearch(s: string): string {
   return s
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .trim();
+}
+
+function normalizeFuncaoOption(raw?: string | null): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return 'Operador';
+  const norm = normalizeSearch(trimmed).replace(/[.\-_]+/g, ' ').replace(/\s+/g, ' ');
+  if (
+    norm === 'op de abastecimento' ||
+    norm === 'operador de abastecimento' ||
+    norm === 'operador' ||
+    norm.includes('abastecimento')
+  ) {
+    return 'Operador';
+  }
+  if (norm === 'lt' || norm.includes('lider') || /\blt\b/.test(norm)) {
+    return 'Líder de Turno (LT)';
+  }
+  if (norm.includes('supervisor')) return 'Supervisor';
+  if (norm.includes('geren') || norm.includes('gestor') || norm.includes('coordenad')) {
+    return 'Gerência';
+  }
+  return trimmed;
 }
 
 function matchesCollaboratorRoleFilter(
@@ -106,10 +135,10 @@ function matchesCollaboratorRoleFilter(
 
 type CollaboratorAccessFilter =
   | 'all'
-  | 'privileged'
-  | 'superadmin'
+  | 'with_access'
   | 'admin'
-  | 'user';
+  | 'editor'
+  | 'none';
 
 const COLLABORATOR_ACCESS_FILTERS: {
   key: CollaboratorAccessFilter;
@@ -117,24 +146,24 @@ const COLLABORATOR_ACCESS_FILTERS: {
   description: string;
 }[] = [
   {
-    key: 'privileged',
-    label: 'Admins e Super-Admins',
-    description: 'Todos os acessos administrativos',
-  },
-  {
-    key: 'superadmin',
-    label: 'Super-Administrador',
-    description: 'Gestão total e exclusões',
+    key: 'with_access',
+    label: 'Com Acesso',
+    description: 'Administradores e Editores',
   },
   {
     key: 'admin',
     label: 'Administrador',
-    description: 'Edição de dados e cadastros',
+    description: 'CRUD completo e gestão de acessos',
   },
   {
-    key: 'user',
-    label: 'Colaborador',
-    description: 'Sem perfil administrativo',
+    key: 'editor',
+    label: 'Editor',
+    description: 'Criar e reeditar registros',
+  },
+  {
+    key: 'none',
+    label: 'Sem Acesso',
+    description: 'Padrão (sem login no sistema)',
   },
 ];
 
@@ -143,17 +172,36 @@ function matchesCollaboratorAccessFilter(
   filter: CollaboratorAccessFilter
 ): boolean {
   if (filter === 'all') return true;
-  if (filter === 'privileged') {
-    return c.accessProfile === 'superadmin' || c.accessProfile === 'admin';
+  if (filter === 'with_access') {
+    return c.accessProfile === 'admin' || c.accessProfile === 'editor';
   }
   return c.accessProfile === filter;
 }
 
+function getAutoProfileForFuncaoLocal(funcao?: string | null): AccessProfile {
+  const fn = normalizeSearch(funcao || '');
+  if (!fn) return 'none';
+  if (
+    fn.includes('supervisor') ||
+    fn.includes('geren') ||
+    fn.includes('gestor') ||
+    fn.includes('coordenad')
+  ) {
+    return 'admin';
+  }
+  if (fn === 'lt' || fn.includes('lider') || /\blt\b/.test(fn)) {
+    return 'editor';
+  }
+  return 'none';
+}
+
 function parseGuestProfile(raw: unknown): AccessProfile {
   const s = normalizeSearch(String(raw || ''));
-  if (s.includes('super')) return 'superadmin';
-  if (s === 'admin' || s === 'administrador' || s === 'adm') return 'admin';
-  return 'user';
+  if (s.includes('super') || s === 'admin' || s === 'administrador' || s === 'adm') {
+    return 'admin';
+  }
+  if (s === 'editor' || s === 'edit') return 'editor';
+  return 'none';
 }
 
 function splitFleetCodeLocal(rawCode: string): {
@@ -233,21 +281,21 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
     };
   }, [roleMenuOpen, accessMenuOpen]);
 
-  const effectiveRole: AccessProfile = isGuest ? 'superadmin' : currentUser.role;
-  const isSuperAdmin = effectiveRole === 'superadmin';
-  const canModifyCatalog = effectiveRole === 'superadmin' || effectiveRole === 'admin';
-  const canDeleteCatalog = isSuperAdmin;
+  const effectiveRole: AccessProfile = isGuest ? 'admin' : currentUser.role;
+  const isAdmin = effectiveRole === 'admin';
+  const canModifyCatalog = effectiveRole === 'admin' || effectiveRole === 'editor';
+  const canDeleteCatalog = isAdmin;
 
   const canEditRow = useCallback(
     (item: AnyCatalogItem): boolean => {
       if (!canModifyCatalog) return false;
-      if (isSuperAdmin) return true;
+      if (isAdmin) return true;
       if (activeTab === 'collaborators') {
-        return (item as CatalogCollaborator).accessProfile === 'user';
+        return (item as CatalogCollaborator).accessProfile === 'none';
       }
       return true;
     },
-    [canModifyCatalog, isSuperAdmin, activeTab]
+    [canModifyCatalog, isAdmin, activeTab]
   );
 
   const fetchTabItems = useCallback(
@@ -302,23 +350,36 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
         const existing = editingId
           ? prev.collaborators.find((x) => x.id === editingId)
           : undefined;
-        const accessProfile = parseGuestProfile(
-          payload.accessProfile ?? existing?.accessProfile ?? 'user'
-        );
+        const funcao = String(payload.funcao || existing?.funcao || 'Operador').trim();
+        const autoProfile = getAutoProfileForFuncaoLocal(funcao);
+        const funcaoChanged =
+          existing && normalizeSearch(funcao) !== normalizeSearch(existing.funcao);
+        let accessProfile: AccessProfile =
+          payload.accessProfile !== undefined
+            ? parseGuestProfile(payload.accessProfile)
+            : existing?.accessProfile ?? autoProfile;
+        if (!existing && payload.accessProfile === undefined) {
+          accessProfile = autoProfile;
+        } else if (funcaoChanged && payload.accessProfile === undefined) {
+          if (autoProfile === 'admin') accessProfile = 'admin';
+          else if (autoProfile === 'editor' && accessProfile === 'none') {
+            accessProfile = 'editor';
+          }
+        }
         const pinProvided = typeof payload.pin === 'string' && payload.pin.trim() !== '';
         const clearPin = payload.clearPin === true;
         const hasPin = pinProvided
           ? true
           : clearPin
             ? false
-            : existing?.hasPin ?? accessProfile !== 'user';
+            : existing?.hasPin ?? false;
         const rawIso = String(payload.iso ?? '').replace(/\D/g, '');
         const nextItem: CatalogCollaborator = {
           id,
           nome: String(payload.nome || '').trim(),
           nomeCompleto: String(payload.nomeCompleto || '').trim(),
           iso: /^\d{4}$/.test(rawIso) ? rawIso : null,
-          funcao: String(payload.funcao || '').trim(),
+          funcao,
           accessProfile,
           hasPin,
           avatarUrl: (payload.avatarUrl as string | null | undefined) ?? existing?.avatarUrl ?? null,
@@ -391,18 +452,25 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
           );
           const existing = idx >= 0 ? list[idx] : undefined;
           const rawIso = String(row.iso ?? '').replace(/\D/g, '');
-          const accessProfile = row.accessProfile
+          const funcao = String(row.funcao || existing?.funcao || 'Operador').trim();
+          const autoProfile = getAutoProfileForFuncaoLocal(funcao);
+          let accessProfile: AccessProfile = row.accessProfile
             ? parseGuestProfile(row.accessProfile)
-            : existing?.accessProfile ?? 'user';
+            : existing?.accessProfile ?? autoProfile;
+          if (autoProfile === 'admin') {
+            accessProfile = 'admin';
+          } else if (autoProfile === 'editor' && accessProfile === 'none') {
+            accessProfile = 'editor';
+          }
           const pinProvided = typeof row.pin === 'string' && /^\d{4}$/.test(row.pin.trim());
           const item: CatalogCollaborator = {
             id: existing ? existing.id : crypto.randomUUID(),
             nome,
             nomeCompleto: String(row.nomeCompleto || existing?.nomeCompleto || '').trim(),
             iso: /^\d{4}$/.test(rawIso) ? rawIso : existing?.iso ?? null,
-            funcao: String(row.funcao || existing?.funcao || '').trim(),
+            funcao,
             accessProfile,
-            hasPin: pinProvided || existing?.hasPin || accessProfile !== 'user',
+            hasPin: pinProvided || Boolean(existing?.hasPin),
             avatarUrl: existing?.avatarUrl ?? null,
             ativo: row.ativo === undefined ? true : Boolean(row.ativo),
           };
@@ -496,18 +564,17 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
     Record<CollaboratorAccessFilter, number>
   >(() => {
     if (activeTab !== 'collaborators') {
-      return { all: 0, privileged: 0, superadmin: 0, admin: 0, user: 0 };
+      return { all: 0, with_access: 0, admin: 0, editor: 0, none: 0 };
     }
     const collaborators = items as CatalogCollaborator[];
     return {
       all: collaborators.length,
-      privileged: collaborators.filter((c) =>
-        matchesCollaboratorAccessFilter(c, 'privileged')
+      with_access: collaborators.filter((c) =>
+        matchesCollaboratorAccessFilter(c, 'with_access')
       ).length,
-      superadmin: collaborators.filter((c) => c.accessProfile === 'superadmin')
-        .length,
       admin: collaborators.filter((c) => c.accessProfile === 'admin').length,
-      user: collaborators.filter((c) => c.accessProfile === 'user').length,
+      editor: collaborators.filter((c) => c.accessProfile === 'editor').length,
+      none: collaborators.filter((c) => c.accessProfile === 'none').length,
     };
   }, [items, activeTab]);
 
@@ -545,6 +612,151 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
       );
     });
   }, [items, searchTerm, activeTab, roleFilter, accessFilter]);
+
+  const handleInlineFuncaoChange = async (
+    collab: CatalogCollaborator,
+    nextFuncao: string
+  ) => {
+    const currentFuncao = normalizeFuncaoOption(collab.funcao);
+    if (!isAdmin || nextFuncao === currentFuncao) return;
+
+    const autoProfile = getAutoProfileForFuncaoLocal(nextFuncao);
+    const expectedNextProfile: AccessProfile =
+      autoProfile === 'admin'
+        ? 'admin'
+        : autoProfile === 'editor' && collab.accessProfile === 'none'
+          ? 'editor'
+          : collab.accessProfile;
+
+    if (isGuest && onGuestCatalogChange) {
+      onGuestCatalogChange((prev) => ({
+        ...prev,
+        collaborators: prev.collaborators.map((x) =>
+          x.id === collab.id
+            ? { ...x, funcao: nextFuncao, accessProfile: expectedNextProfile }
+            : x
+        ),
+      }));
+      onNotify(
+        'success',
+        expectedNextProfile !== collab.accessProfile
+          ? `Função de ${collab.nome} alterada para ${nextFuncao} (perfil promovido para ${formatAccessProfileLabel(expectedNextProfile)} — modo convidado).`
+          : `Função de ${collab.nome} alterada para ${nextFuncao} (modo convidado).`
+      );
+      return;
+    }
+
+    setBusyRowId(collab.id);
+    setErrorMsg(null);
+    try {
+      const response = await fetch(
+        `/api/catalog/collaborators/${encodeURIComponent(collab.id)}`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({ funcao: nextFuncao }),
+        }
+      );
+      const data = (await response.json().catch(() => ({}))) as {
+        item?: CatalogCollaborator;
+        error?: string;
+      };
+      if (!response.ok) {
+        onNotify('error', data.error || 'Não foi possível alterar a função.');
+        return;
+      }
+      await fetchTabItems(activeTab);
+      onCatalogChanged();
+
+      const resultingProfile = data.item?.accessProfile ?? expectedNextProfile;
+      const resultingHasPin = data.item?.hasPin ?? collab.hasPin;
+      if (resultingProfile !== collab.accessProfile) {
+        if (resultingProfile !== 'none' && !resultingHasPin) {
+          onNotify(
+            'success',
+            `Função de ${collab.nome} alterada para ${nextFuncao}. Perfil promovido para ${formatAccessProfileLabel(resultingProfile)} — defina um PIN de 4 dígitos para liberar o login.`
+          );
+        } else {
+          onNotify(
+            'success',
+            `Função de ${collab.nome} alterada para ${nextFuncao} (perfil promovido para ${formatAccessProfileLabel(resultingProfile)}).`
+          );
+        }
+      } else {
+        onNotify('success', `Função de ${collab.nome} alterada para ${nextFuncao}.`);
+      }
+    } catch {
+      onNotify('error', 'Falha de conexão ao atualizar a função.');
+    } finally {
+      setBusyRowId(null);
+    }
+  };
+
+  const handleInlineAccessChange = async (
+    collab: CatalogCollaborator,
+    nextProfile: AccessProfile
+  ) => {
+    if (!isAdmin || nextProfile === collab.accessProfile) return;
+    if (collab.id === currentUser.id && nextProfile === 'none') {
+      onNotify('error', 'Você não pode remover seu próprio acesso ao sistema.');
+      return;
+    }
+
+    if (isGuest && onGuestCatalogChange) {
+      onGuestCatalogChange((prev) => ({
+        ...prev,
+        collaborators: prev.collaborators.map((x) =>
+          x.id === collab.id ? { ...x, accessProfile: nextProfile } : x
+        ),
+      }));
+      onNotify(
+        'success',
+        `Perfil de ${collab.nome} alterado para ${formatAccessProfileLabel(nextProfile)} (modo convidado).`
+      );
+      return;
+    }
+
+    setBusyRowId(collab.id);
+    setErrorMsg(null);
+    try {
+      const response = await fetch(
+        `/api/catalog/collaborators/${encodeURIComponent(collab.id)}`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({ accessProfile: nextProfile }),
+        }
+      );
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) {
+        onNotify('error', data.error || 'Não foi possível alterar o perfil de acesso.');
+        return;
+      }
+      await fetchTabItems(activeTab);
+      onCatalogChanged();
+      if (nextProfile !== 'none' && !collab.hasPin) {
+        onNotify(
+          'success',
+          `Perfil de ${collab.nome} alterado para ${formatAccessProfileLabel(nextProfile)}. Defina um PIN de 4 dígitos para liberar o login.`
+        );
+      } else {
+        onNotify(
+          'success',
+          `Perfil de ${collab.nome} alterado para ${formatAccessProfileLabel(nextProfile)}.`
+        );
+      }
+    } catch {
+      onNotify('error', 'Falha de conexão ao atualizar o perfil de acesso.');
+    } finally {
+      setBusyRowId(null);
+    }
+  };
 
   const handleToggleActive = async (item: AnyCatalogItem) => {
     if (!canEditRow(item)) return;
@@ -883,9 +1095,9 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
               const cls = `w-3.5 h-3.5 shrink-0 ${
                 isActive ? 'text-emerald-700' : 'text-slate-400'
               }`;
-              if (key === 'superadmin') return <ShieldCheck className={cls} />;
-              if (key === 'admin') return <Shield className={cls} />;
-              if (key === 'privileged') return <KeyRound className={cls} />;
+              if (key === 'admin') return <ShieldCheck className={cls} />;
+              if (key === 'editor') return <Shield className={cls} />;
+              if (key === 'with_access') return <KeyRound className={cls} />;
               return <Users className={cls} />;
             };
 
@@ -1036,14 +1248,14 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
           {!canModifyCatalog && (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 mr-1">
               <Lock className="w-3.5 h-3.5 text-slate-400" />
-              Somente visualização (Colaborador)
+              Somente visualização
             </span>
           )}
 
-          {canModifyCatalog && !isSuperAdmin && (
+          {canModifyCatalog && !isAdmin && (
             <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 mr-1">
               <Lock className="w-3.5 h-3.5 text-slate-400" />
-              Exclusão e perfis restritos ao Super-Administrador
+              Perfis de acesso, PINs e exclusões restritos ao Administrador
             </span>
           )}
 
@@ -1264,11 +1476,12 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                     {activeTab === 'collaborators' && (() => {
                       const c = item as CatalogCollaborator;
                       const profileColor =
-                        c.accessProfile === 'superadmin'
+                        c.accessProfile === 'admin'
                           ? 'text-emerald-900 font-semibold'
-                          : c.accessProfile === 'admin'
+                          : c.accessProfile === 'editor'
                             ? 'text-slate-800 font-semibold'
                             : 'text-slate-500 font-normal';
+                      const isSelfRow = c.id === currentUser.id;
 
                       return (
                         <>
@@ -1298,16 +1511,115 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                           <td className="py-1.5 px-3 font-mono-report text-xs font-semibold tabular-nums text-slate-700 border-r border-slate-200/70 whitespace-nowrap">
                             {c.iso || <span className="text-slate-300 font-normal">—</span>}
                           </td>
-                          <td className="py-1.5 px-3 text-xs text-slate-700 border-r border-slate-200/70">
-                            {c.funcao || 'Operador'}
+                          <td
+                            onClick={(e) => {
+                              if (isAdmin) e.stopPropagation();
+                            }}
+                            className={`border-r border-slate-200/70 whitespace-nowrap ${
+                              isAdmin ? 'p-1' : 'py-1.5 px-3 text-xs text-slate-700'
+                            }`}
+                          >
+                            {(() => {
+                              const normalizedFuncao = normalizeFuncaoOption(c.funcao);
+                              if (!isAdmin) return normalizedFuncao;
+                              const isStandard = (
+                                FUNCAO_OPTIONS as readonly string[]
+                              ).includes(normalizedFuncao);
+                              return (
+                                <select
+                                  aria-label={`Função de ${c.nome}`}
+                                  value={normalizedFuncao}
+                                  disabled={isBusy}
+                                  onChange={(e) =>
+                                    void handleInlineFuncaoChange(c, e.target.value)
+                                  }
+                                  className="w-full px-2 py-1 text-xs rounded border border-transparent hover:border-slate-300 focus:border-emerald-700 focus:outline-none focus:ring-1 focus:ring-emerald-700 bg-transparent hover:bg-white focus:bg-white transition cursor-pointer disabled:opacity-50 disabled:cursor-wait text-slate-700 font-medium"
+                                >
+                                  {FUNCAO_OPTIONS.map((opt) => (
+                                    <option
+                                      key={opt}
+                                      value={opt}
+                                      className="text-slate-800 font-normal"
+                                    >
+                                      {opt}
+                                    </option>
+                                  ))}
+                                  {!isStandard && (
+                                    <option
+                                      value={normalizedFuncao}
+                                      className="text-slate-600 font-normal"
+                                    >
+                                      {normalizedFuncao}
+                                    </option>
+                                  )}
+                                </select>
+                              );
+                            })()}
                           </td>
                           <td
-                            className={`py-1.5 px-3 text-xs border-r border-slate-200/70 whitespace-nowrap ${profileColor}`}
+                            onClick={(e) => {
+                              if (isAdmin) e.stopPropagation();
+                            }}
+                            className={`border-r border-slate-200/70 whitespace-nowrap ${
+                              isAdmin ? 'p-1' : `py-1.5 px-3 text-xs ${profileColor}`
+                            }`}
                           >
-                            {formatAccessProfileLabel(c.accessProfile)}
+                            {isAdmin ? (
+                              <select
+                                aria-label={`Perfil de acesso de ${c.nome}`}
+                                value={c.accessProfile}
+                                disabled={isBusy}
+                                onChange={(e) =>
+                                  void handleInlineAccessChange(
+                                    c,
+                                    e.target.value as AccessProfile
+                                  )
+                                }
+                                className={`w-full px-2 py-1 text-xs rounded border border-transparent hover:border-slate-300 focus:border-emerald-700 focus:outline-none focus:ring-1 focus:ring-emerald-700 bg-transparent hover:bg-white focus:bg-white transition cursor-pointer disabled:opacity-50 disabled:cursor-wait ${profileColor}`}
+                              >
+                                <option
+                                  value="none"
+                                  disabled={isSelfRow}
+                                  className="text-slate-600 font-normal"
+                                >
+                                  Sem Acesso
+                                </option>
+                                <option
+                                  value="editor"
+                                  className="text-slate-800 font-semibold"
+                                >
+                                  Editor
+                                </option>
+                                <option
+                                  value="admin"
+                                  className="text-emerald-900 font-semibold"
+                                >
+                                  Administrador
+                                </option>
+                              </select>
+                            ) : (
+                              formatAccessProfileLabel(c.accessProfile)
+                            )}
                           </td>
                           <td className="py-1.5 px-3 font-mono-report text-xs text-slate-500 tracking-widest border-r border-slate-200/70 whitespace-nowrap">
-                            {c.hasPin ? '••••' : <span className="text-slate-300 tracking-normal">—</span>}
+                            {c.hasPin ? (
+                              '••••'
+                            ) : isAdmin && c.accessProfile !== 'none' ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setEditingItem(c);
+                                  setItemModalOpen(true);
+                                }}
+                                title="Definir PIN de 4 dígitos para liberar o login"
+                                className="font-sans tracking-normal text-[11px] font-semibold text-amber-700 hover:text-amber-900 hover:underline cursor-pointer"
+                              >
+                                Definir PIN
+                              </button>
+                            ) : (
+                              <span className="text-slate-300 tracking-normal">—</span>
+                            )}
                           </td>
                         </>
                       );
@@ -1374,7 +1686,7 @@ export const CatalogManagerView: React.FC<CatalogManagerViewProps> = ({
                         <div className="flex items-center justify-end gap-1">
                           {!rowEditable ? (
                             <span
-                              title="Apenas Super-Administradores podem alterar este perfil"
+                              title="Apenas Administradores podem alterar este perfil"
                               className="inline-flex items-center gap-1 text-[11px] text-slate-400 pr-1"
                             >
                               <Lock className="w-3.5 h-3.5" />

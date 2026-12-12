@@ -120,7 +120,7 @@ export const ReportsRegistryView: React.FC<ReportsRegistryViewProps> = ({
   const [submittingAction, setSubmittingAction] = useState(false);
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
 
-  const canManageDeleted = isGuest || currentUser.role === 'superadmin';
+  const canManageDeleted = isGuest || currentUser.role === 'admin';
 
   useEffect(() => {
     const timer = window.setTimeout(() => {

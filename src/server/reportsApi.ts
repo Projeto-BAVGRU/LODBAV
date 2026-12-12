@@ -635,7 +635,7 @@ async function ensureOriginalRevisionBackfill(
       action: 'created',
       actor_member_id: existing.created_by_member_id ?? null,
       actor_name: existing.created_by_name || existing.editor || 'Autor original',
-      actor_role: 'user',
+      actor_role: 'editor',
       reason: 'Snapshot original preservado automaticamente antes da primeira reedição.',
       changed_fields: [],
       snapshot: extractSnapshotFromDBRow(existing),
@@ -1001,7 +1001,7 @@ export async function handleListReportRevisions(
         action: 'created',
         actor_member_id: report.created_by_member_id ?? null,
         actor_name: report.created_by_name || report.editor || 'Autor original',
-        actor_role: 'user',
+        actor_role: 'editor',
         reason: 'Emissão original do relatório de turno.',
         changed_fields: [],
         snapshot: extractSnapshotFromDBRow(report),
@@ -1028,12 +1028,12 @@ export async function handleDeleteReport(
   const auth = await requireAuthenticatedMember(env, authHeader);
   if ('errorResult' in auth) return auth.errorResult;
 
-  if (auth.user.role !== 'superadmin') {
+  if (auth.user.role !== 'admin') {
     return {
       status: 403,
       body: {
         error:
-          'Apenas Superadministradores têm permissão para excluir relatórios da listagem ativa.',
+          'Apenas Administradores têm permissão para excluir relatórios da listagem ativa.',
       },
     };
   }
@@ -1120,11 +1120,11 @@ export async function handleRestoreReport(
   const auth = await requireAuthenticatedMember(env, authHeader);
   if ('errorResult' in auth) return auth.errorResult;
 
-  if (auth.user.role !== 'superadmin') {
+  if (auth.user.role !== 'admin') {
     return {
       status: 403,
       body: {
-        error: 'Apenas Superadministradores podem restaurar relatórios excluídos.',
+        error: 'Apenas Administradores podem restaurar relatórios excluídos.',
       },
     };
   }

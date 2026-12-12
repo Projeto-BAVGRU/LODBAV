@@ -100,11 +100,11 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
       label: m.nome,
       subtitle:
         m.funcao ||
-        (m.role === 'superadmin'
-          ? 'Super-Administrador'
-          : m.role === 'admin'
-            ? 'Administrador'
-            : 'Colaborador'),
+        (m.role === 'admin'
+          ? 'Administrador'
+          : m.role === 'editor'
+            ? 'Editor'
+            : 'Sem Acesso'),
       avatarUrl: m.avatarUrl,
       showAvatar: true,
     }));
@@ -128,7 +128,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
     setErrorMsg(null);
     const cleanName = selectedName.trim();
     if (cleanName.length < 2) {
-      setErrorMsg('Informe o nome de guerra do primeiro Superadministrador.');
+      setErrorMsg('Informe o nome de guerra do primeiro Administrador.');
       return;
     }
     if (!/^\d{4}$/.test(pin)) {
@@ -292,7 +292,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
                 <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
                 <span>
                   O banco de dados está pronto e vazio. Cadastre o primeiro{' '}
-                  <strong>Superadministrador</strong> abaixo para liberar o acesso e
+                  <strong>Administrador</strong> abaixo para liberar o acesso e
                   gerenciar os colaboradores.
                 </span>
               </div>
@@ -302,7 +302,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
                   htmlFor="bootstrap-name"
                   className="block text-xs font-semibold text-white mb-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
                 >
-                  Nome de Guerra do Superadministrador
+                  Nome de Guerra do Administrador
                 </label>
                 <input
                   id="bootstrap-name"
@@ -370,7 +370,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
                   <ShieldCheck className="w-4 h-4 text-amber-400" />
                 )}
                 <span>
-                  {submitting ? 'Criando acesso...' : 'Criar Superadministrador e Entrar'}
+                  {submitting ? 'Criando acesso...' : 'Criar Administrador e Entrar'}
                 </span>
               </button>
 

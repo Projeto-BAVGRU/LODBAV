@@ -168,22 +168,71 @@ function sanitizeIso(
   return { ok: true, value: raw };
 }
 
+function normalizeFuncaoValue(raw: unknown): string {
+  const clean = sanitizeText(raw ?? '', 80);
+  if (!clean) return 'Operador';
+  const fn = normalizeKey(clean).replace(/[.\-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (
+    fn === 'op de abastecimento' ||
+    fn === 'operador de abastecimento' ||
+    fn === 'operador' ||
+    fn.includes('abastecimento')
+  ) {
+    return 'Operador';
+  }
+  if (fn === 'lt' || fn.includes('lider') || /\blt\b/.test(fn)) {
+    return 'Líder de Turno (LT)';
+  }
+  if (fn.includes('supervisor')) {
+    return 'Supervisor';
+  }
+  if (fn.includes('geren') || fn.includes('gestor') || fn.includes('coordenad')) {
+    return 'Gerência';
+  }
+  return clean;
+}
+
+function getAutoProfileForFuncao(funcao: string): AccessProfile {
+  const fn = normalizeKey(funcao || '');
+  if (!fn) return 'none';
+  if (
+    fn.includes('supervisor') ||
+    fn.includes('geren') ||
+    fn.includes('gestor') ||
+    fn.includes('coordenad')
+  ) {
+    return 'admin';
+  }
+  if (fn.includes('lider') || /\blt\b/.test(fn)) {
+    return 'editor';
+  }
+  return 'none';
+}
+
 function parseAccessProfile(val: unknown): AccessProfile | null {
-  if (val === undefined || val === null || val === '') return 'user';
+  if (val === undefined || val === null || val === '') return 'none';
   if (typeof val !== 'string') return null;
   const norm = normalizeKey(val).replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
   if (
+    norm === 'admin' ||
+    norm === 'administrador' ||
+    norm === 'adm' ||
     norm === 'superadmin' ||
     norm === 'superadministrador' ||
     norm === 'super administrador' ||
     norm === 'super admin'
   ) {
-    return 'superadmin';
-  }
-  if (norm === 'admin' || norm === 'administrador' || norm === 'adm') {
     return 'admin';
   }
+  if (norm === 'editor' || norm === 'edicao' || norm === 'lt') {
+    return 'editor';
+  }
   if (
+    norm === 'none' ||
+    norm === 'sem acesso' ||
+    norm === 'semacesso' ||
+    norm === 'nenhum' ||
+    norm === 'bloqueado' ||
     norm === 'user' ||
     norm === 'colaborador' ||
     norm === 'usuario' ||
@@ -191,19 +240,20 @@ function parseAccessProfile(val: unknown): AccessProfile | null {
     norm === 'comum' ||
     norm === 'padrao'
   ) {
-    return 'user';
+    return 'none';
   }
   return null;
 }
 
 function normalizeStoredAccessProfile(val: unknown): AccessProfile {
-  if (val === 'superadmin' || val === 'admin' || val === 'user') return val;
-  return 'user';
+  if (val === 'admin' || val === 'superadmin') return 'admin';
+  if (val === 'editor') return 'editor';
+  return 'none';
 }
 
 function accessProfileOrderWeight(profile: AccessProfile): number {
-  if (profile === 'superadmin') return 0;
-  if (profile === 'admin') return 1;
+  if (profile === 'admin') return 0;
+  if (profile === 'editor') return 1;
   return 2;
 }
 
@@ -388,7 +438,7 @@ function mapCollaborator(row: DBCollaboratorRow): CatalogCollaborator {
     nome: row.nome,
     nomeCompleto: row.nome_completo || '',
     iso: row.iso ?? null,
-    funcao: row.funcao || '',
+    funcao: normalizeFuncaoValue(row.funcao),
     accessProfile: normalizeStoredAccessProfile(row.access_profile),
     hasPin: Boolean(row.pin_hash),
     avatarUrl: row.avatar_url ?? null,
@@ -433,25 +483,25 @@ function isDuplicateIsoError(message: string): boolean {
 }
 
 // ============================================================================
-// Regras de RBAC (Superadministrador / Administrador / Usuário Comum)
+// Regras de RBAC (Administrador / Editor / Sem Acesso)
 // ============================================================================
 
-function isSuperAdmin(role: AccessProfile): boolean {
-  return role === 'superadmin';
+function isAdmin(role: AccessProfile): boolean {
+  return role === 'admin';
 }
 
 function canModifyCatalog(role: AccessProfile): boolean {
-  return role === 'superadmin' || role === 'admin';
+  return role === 'admin' || role === 'editor';
 }
 
-async function countOtherActiveSuperadmins(
+async function countOtherActiveAdmins(
   client: SupabaseClient,
   excludeId: string
 ): Promise<number> {
   const { count } = await client
     .from('catalog_collaborators')
     .select('id', { count: 'exact', head: true })
-    .eq('access_profile', 'superadmin')
+    .in('access_profile', ['admin', 'superadmin'])
     .eq('ativo', true)
     .not('pin_hash', 'is', null)
     .neq('id', excludeId);
@@ -534,12 +584,13 @@ export async function requireAuthenticatedMember(
   }
 
   const member = memberRow as DBCollaboratorRow | null;
-  if (!member || !member.ativo || !member.pin_hash) {
+  const memberRole = member ? normalizeStoredAccessProfile(member.access_profile) : 'none';
+  if (!member || !member.ativo || !member.pin_hash || memberRole === 'none') {
     await admin.client.from('member_sessions').delete().eq('id', sessionRow.id);
     return {
       errorResult: {
         status: 401,
-        body: { error: 'Usuário inativo, sem PIN ou removido. Contate um Superadministrador.' },
+        body: { error: 'Usuário sem acesso, inativo ou sem PIN. Contate um Administrador.' },
       },
     };
   }
@@ -617,6 +668,7 @@ export async function handleAuthStatus(env: ServerEnv): Promise<ApiResult> {
     .from('catalog_collaborators')
     .select('id, nome, funcao, access_profile, avatar_url, ativo, pin_hash')
     .eq('ativo', true)
+    .in('access_profile', ['admin', 'editor', 'superadmin'])
     .not('pin_hash', 'is', null)
     .order('nome', { ascending: true });
 
@@ -648,8 +700,8 @@ export async function handleAuthStatus(env: ServerEnv): Promise<ApiResult> {
     avatarUrl: r.avatar_url ?? null,
   }));
 
-  const hasSuperadmin = rows.some(
-    (r) => normalizeStoredAccessProfile(r.access_profile) === 'superadmin'
+  const hasAdmin = rows.some(
+    (r) => normalizeStoredAccessProfile(r.access_profile) === 'admin'
   );
 
   return {
@@ -657,7 +709,7 @@ export async function handleAuthStatus(env: ServerEnv): Promise<ApiResult> {
     body: {
       configured: true,
       schemaReady: true,
-      needsBootstrap: !hasSuperadmin,
+      needsBootstrap: !hasAdmin,
       members,
     },
   };
@@ -687,7 +739,7 @@ export async function handleAuthBootstrap(
   if (nome.length < 2) {
     return {
       status: 400,
-      body: { error: 'Informe o nome de guerra do primeiro Superadministrador.' },
+      body: { error: 'Informe o nome de guerra do primeiro Administrador.' },
     };
   }
   if (!PIN_REGEX.test(pin)) {
@@ -697,11 +749,11 @@ export async function handleAuthBootstrap(
     };
   }
 
-  // Verifica atomicamente se já existe algum Superadministrador ativo com PIN
+  // Verifica atomicamente se já existe algum Administrador ativo com PIN
   const { count, error: countErr } = await admin.client
     .from('catalog_collaborators')
     .select('id', { count: 'exact', head: true })
-    .eq('access_profile', 'superadmin')
+    .in('access_profile', ['admin', 'superadmin'])
     .eq('ativo', true)
     .not('pin_hash', 'is', null);
 
@@ -727,7 +779,7 @@ export async function handleAuthBootstrap(
       nome_completo: nomeCompleto,
       iso: isoRes.value,
       funcao,
-      access_profile: 'superadmin',
+      access_profile: 'admin',
       avatar_url: null,
       pin_hash: pinHash,
       ativo: true,
@@ -822,6 +874,13 @@ export async function handleAuthLogin(
 
   if (!member || !member.pin_hash) {
     return { status: 401, body: { error: 'Nome ou PIN incorreto.' } };
+  }
+
+  if (normalizeStoredAccessProfile(member.access_profile) === 'none') {
+    return {
+      status: 403,
+      body: { error: 'Este colaborador está definido como Sem Acesso. Solicite liberação a um Administrador.' },
+    };
   }
 
   if (member.locked_until) {
@@ -1093,7 +1152,7 @@ export async function handleCreateCatalogEntity(
     return {
       status: 403,
       body: {
-        error: 'Usuário comum não possui permissão para cadastrar ou alterar dados.',
+        error: 'Este perfil não possui permissão para cadastrar ou alterar dados.',
       },
     };
   }
@@ -1107,30 +1166,42 @@ export async function handleCreateCatalogEntity(
   if (entity === 'collaborators') {
     const nome = sanitizeText(body.nome, 120);
     const nomeCompleto = sanitizeText(body.nomeCompleto ?? '', 160);
-    const funcao = sanitizeText(body.funcao ?? '', 80);
+    const funcao = normalizeFuncaoValue(body.funcao);
     const avatarUrl = sanitizeAvatarUrl(body.avatarUrl, auth.supabaseUrl);
     const isoRes = sanitizeIso(body.iso);
     if (!isoRes.ok) {
       return { status: 400, body: { error: isoRes.error } };
     }
 
-    const accessProfile = parseAccessProfile(body.accessProfile);
-    if (!accessProfile) {
+    const hasExplicitAccess =
+      body.accessProfile !== undefined &&
+      body.accessProfile !== null &&
+      String(body.accessProfile).trim() !== '';
+    const parsedProfile = hasExplicitAccess
+      ? parseAccessProfile(body.accessProfile)
+      : 'none';
+    if (!parsedProfile) {
       return {
         status: 400,
-        body: { error: 'Perfil de acesso inválido. Use Usuário Comum, Administrador ou Superadministrador.' },
+        body: { error: 'Perfil de acesso inválido. Use Sem Acesso, Editor ou Administrador.' },
       };
+    }
+
+    const autoProfile = getAutoProfileForFuncao(funcao);
+    let accessProfile: AccessProfile = hasExplicitAccess ? parsedProfile : autoProfile;
+    if (hasExplicitAccess && parsedProfile === 'none' && autoProfile !== 'none') {
+      accessProfile = autoProfile;
     }
 
     const rawPin = typeof body.pin === 'string' ? body.pin.trim() : '';
 
-    if (!isSuperAdmin(auth.user.role)) {
-      if (accessProfile !== 'user') {
+    if (!isAdmin(auth.user.role)) {
+      if (accessProfile !== 'none' || autoProfile !== 'none') {
         return {
           status: 403,
           body: {
             error:
-              'Apenas Superadministradores podem atribuir perfis de Administrador ou Superadministrador.',
+              'Apenas Administradores podem atribuir perfis Editor/Administrador ou funções de liderança.',
           },
         };
       }
@@ -1138,7 +1209,7 @@ export async function handleCreateCatalogEntity(
         return {
           status: 403,
           body: {
-            error: 'Apenas Superadministradores podem definir PIN de acesso.',
+            error: 'Apenas Administradores podem definir PIN de acesso.',
           },
         };
       }
@@ -1149,18 +1220,7 @@ export async function handleCreateCatalogEntity(
     }
 
     let pinHash: string | null = null;
-    if (accessProfile === 'admin' || accessProfile === 'superadmin') {
-      if (!PIN_REGEX.test(rawPin)) {
-        return {
-          status: 400,
-          body: {
-            error:
-              'Perfis Administrador e Superadministrador exigem um PIN de exatamente 4 dígitos numéricos.',
-          },
-        };
-      }
-      pinHash = await hashPin(rawPin);
-    } else if (rawPin !== '') {
+    if (rawPin !== '') {
       if (!PIN_REGEX.test(rawPin)) {
         return {
           status: 400,
@@ -1279,7 +1339,7 @@ export async function handleUpdateCatalogEntity(
     return {
       status: 403,
       body: {
-        error: 'Usuário comum não possui permissão para alterar cadastros.',
+        error: 'Este perfil não possui permissão para alterar cadastros.',
       },
     };
   }
@@ -1308,26 +1368,38 @@ export async function handleUpdateCatalogEntity(
 
     const existing = existingData as DBCollaboratorRow;
     const existingProfile = normalizeStoredAccessProfile(existing.access_profile);
+    const callerIsAdmin = isAdmin(auth.user.role);
 
-    // RBAC: Administrador só pode editar colaboradores comuns (user) e não pode promover/gerenciar PIN
-    if (!isSuperAdmin(auth.user.role)) {
-      if (existingProfile !== 'user') {
+    // RBAC: Apenas Administrador pode gerenciar perfis de acesso, PINs, usuários com acesso ou promover função de liderança
+    if (!callerIsAdmin) {
+      if (existingProfile !== 'none') {
         return {
           status: 403,
           body: {
             error:
-              'Apenas Superadministradores podem alterar cadastros de Administradores ou Superadministradores.',
+              'Apenas Administradores podem alterar cadastros de Editores ou Administradores.',
           },
         };
       }
       if (body.accessProfile !== undefined) {
         const requested = parseAccessProfile(body.accessProfile);
-        if (requested !== 'user') {
+        if (requested !== 'none') {
+          return {
+            status: 403,
+            body: {
+              error: 'Apenas Administradores podem alterar perfis de acesso.',
+            },
+          };
+        }
+      }
+      if (body.funcao !== undefined) {
+        const requestedFuncao = normalizeFuncaoValue(body.funcao);
+        if (getAutoProfileForFuncao(requestedFuncao) !== 'none') {
           return {
             status: 403,
             body: {
               error:
-                'Apenas Superadministradores podem promover perfis de acesso.',
+                'Apenas Administradores podem promover colaboradores a LT, Supervisor ou Gerência.',
             },
           };
         }
@@ -1339,7 +1411,7 @@ export async function handleUpdateCatalogEntity(
         return {
           status: 403,
           body: {
-            error: 'Apenas Superadministradores podem definir ou remover PIN de acesso.',
+            error: 'Apenas Administradores podem definir ou remover PIN de acesso.',
           },
         };
       }
@@ -1367,8 +1439,12 @@ export async function handleUpdateCatalogEntity(
       updateData.iso = isoRes.value;
     }
 
+    let funcaoChanged = false;
+    let nextFuncao = normalizeFuncaoValue(existing.funcao);
     if (body.funcao !== undefined) {
-      updateData.funcao = sanitizeText(body.funcao, 80);
+      nextFuncao = normalizeFuncaoValue(body.funcao);
+      funcaoChanged = normalizeKey(nextFuncao) !== normalizeKey(existing.funcao || 'Operador');
+      updateData.funcao = nextFuncao;
     }
 
     if (body.avatarUrl !== undefined) {
@@ -1376,13 +1452,31 @@ export async function handleUpdateCatalogEntity(
     }
 
     let nextProfile: AccessProfile = existingProfile;
-    if (body.accessProfile !== undefined && isSuperAdmin(auth.user.role)) {
+    if (body.accessProfile !== undefined && callerIsAdmin) {
       const parsed = parseAccessProfile(body.accessProfile);
       if (!parsed) {
         return { status: 400, body: { error: 'Perfil de acesso inválido.' } };
       }
       nextProfile = parsed;
       updateData.access_profile = nextProfile;
+    } else if (funcaoChanged && callerIsAdmin) {
+      const autoProfile = getAutoProfileForFuncao(nextFuncao);
+      if (autoProfile === 'admin') {
+        nextProfile = 'admin';
+        updateData.access_profile = 'admin';
+      } else if (autoProfile === 'editor' && existingProfile === 'none') {
+        nextProfile = 'editor';
+        updateData.access_profile = 'editor';
+      }
+    }
+
+    if (id === auth.user.id && nextProfile === 'none') {
+      return {
+        status: 400,
+        body: {
+          error: 'Você não pode definir seu próprio cadastro como Sem Acesso enquanto está logado.',
+        },
+      };
     }
 
     let nextAtivo = Boolean(existing.ativo);
@@ -1416,11 +1510,11 @@ export async function handleUpdateCatalogEntity(
       updateData.locked_until = null;
       pinWasReset = true;
     } else if (wantsClearPin) {
-      if (nextProfile === 'admin' || nextProfile === 'superadmin') {
+      if (id === auth.user.id) {
         return {
           status: 400,
           body: {
-            error: 'Administradores e Superadministradores precisam manter um PIN de 4 dígitos.',
+            error: 'Você não pode remover o seu próprio PIN enquanto está logado.',
           },
         };
       }
@@ -1430,30 +1524,20 @@ export async function handleUpdateCatalogEntity(
       pinWasCleared = true;
     }
 
-    // Promoção para admin/superadmin exige PIN existente ou informado agora
     const willHavePin = pinWasReset || (!pinWasCleared && Boolean(existing.pin_hash));
-    if ((nextProfile === 'admin' || nextProfile === 'superadmin') && !willHavePin) {
-      return {
-        status: 400,
-        body: {
-          error:
-            'Defina um PIN de 4 dígitos para promover este colaborador a Administrador ou Superadministrador.',
-        },
-      };
-    }
 
-    // Garante que sempre reste ao menos 1 Superadministrador ativo com PIN
-    const losesSuperadminAccess =
-      existingProfile === 'superadmin' &&
-      (nextProfile !== 'superadmin' || !nextAtivo || !willHavePin);
+    // Garante que sempre reste ao menos 1 Administrador ativo com PIN
+    const losesAdminAccess =
+      existingProfile === 'admin' &&
+      (nextProfile !== 'admin' || !nextAtivo || !willHavePin);
 
-    if (losesSuperadminAccess) {
-      const others = await countOtherActiveSuperadmins(auth.client, id);
+    if (losesAdminAccess) {
+      const others = await countOtherActiveAdmins(auth.client, id);
       if (others === 0) {
         return {
           status: 400,
           body: {
-            error: 'É necessário manter ao menos um Superadministrador ativo no sistema.',
+            error: 'É necessário manter ao menos um Administrador ativo com PIN no sistema.',
           },
         };
       }
@@ -1489,9 +1573,10 @@ export async function handleUpdateCatalogEntity(
       return { status: 404, body: { error: 'Colaborador não encontrado.' } };
     }
 
-    // Revoga sessões quando inativado, PIN removido, PIN redefinido para terceiro ou perfil alterado para terceiro
+    // Revoga sessões quando inativado, definido como Sem Acesso, PIN removido/redefinido ou perfil alterado para terceiro
     const shouldRevokeSessions =
       updateData.ativo === false ||
+      nextProfile === 'none' ||
       pinWasCleared ||
       (pinWasReset && id !== auth.user.id) ||
       (nextProfile !== existingProfile && id !== auth.user.id);
@@ -1601,12 +1686,12 @@ export async function handleDeleteCatalogEntity(
   const auth = await requireAuthenticatedMember(env, authHeader);
   if ('errorResult' in auth) return auth.errorResult;
 
-  // Apenas Superadministrador possui CRUD completo (incluindo DELETE)
-  if (!isSuperAdmin(auth.user.role)) {
+  // Apenas Administrador possui CRUD completo (incluindo DELETE)
+  if (!isAdmin(auth.user.role)) {
     return {
       status: 403,
       body: {
-        error: 'Apenas Superadministradores possuem permissão para excluir registros.',
+        error: 'Apenas Administradores possuem permissão para excluir registros.',
       },
     };
   }
@@ -1638,12 +1723,12 @@ export async function handleDeleteCatalogEntity(
       return { status: 404, body: { error: 'Colaborador não encontrado.' } };
     }
 
-    if (normalizeStoredAccessProfile(targetRow.access_profile) === 'superadmin') {
-      const others = await countOtherActiveSuperadmins(auth.client, id);
+    if (normalizeStoredAccessProfile(targetRow.access_profile) === 'admin') {
+      const others = await countOtherActiveAdmins(auth.client, id);
       if (others === 0) {
         return {
           status: 400,
-          body: { error: 'É necessário manter ao menos um Superadministrador ativo.' },
+          body: { error: 'É necessário manter ao menos um Administrador ativo com PIN.' },
         };
       }
     }
@@ -1699,7 +1784,7 @@ export async function handleImportCatalogEntity(
     return {
       status: 403,
       body: {
-        error: 'Usuário comum não possui permissão para importar dados.',
+        error: 'Este perfil não possui permissão para importar dados.',
       },
     };
   }
@@ -1729,7 +1814,7 @@ export async function handleImportCatalogEntity(
   if (entity === 'collaborators') {
     const { data: existingRows, error: fetchErr } = await auth.client
       .from('catalog_collaborators')
-      .select('id, nome, iso, access_profile, pin_hash');
+      .select('id, nome, iso, funcao, access_profile, pin_hash');
     if (fetchErr) {
       return { status: 500, body: { error: mapSchemaError(fetchErr.message) } };
     }
@@ -1738,6 +1823,7 @@ export async function handleImportCatalogEntity(
       id: string;
       nome: string;
       iso: string | null;
+      funcao: string;
       access_profile: AccessProfile;
       hasPin: boolean;
     };
@@ -1749,6 +1835,7 @@ export async function handleImportCatalogEntity(
         id: r.id,
         nome: r.nome,
         iso: r.iso ?? null,
+        funcao: r.funcao || 'Operador',
         access_profile: normalizeStoredAccessProfile(r.access_profile),
         hasPin: Boolean(r.pin_hash),
       };
@@ -1757,7 +1844,7 @@ export async function handleImportCatalogEntity(
     }
 
     const seenInBatch = new Set<string>();
-    const callerIsSuperAdmin = isSuperAdmin(auth.user.role);
+    const callerIsAdmin = isAdmin(auth.user.role);
 
     for (let idx = 0; idx < rows.length; idx++) {
       const rowNum = idx + 1;
@@ -1786,7 +1873,7 @@ export async function handleImportCatalogEntity(
         String(rec.accessProfile).trim() !== '';
       const parsedProfile = hasExplicitProfile
         ? parseAccessProfile(rec.accessProfile)
-        : 'user';
+        : 'none';
       if (!parsedProfile) {
         summary.skipped++;
         summary.errors.push({
@@ -1818,6 +1905,8 @@ export async function handleImportCatalogEntity(
       seenInBatch.add(key);
 
       const existing = existingByName.get(key);
+      const resolvedFuncao = normalizeFuncaoValue(funcao || existing?.funcao);
+      const autoProfile = getAutoProfileForFuncao(resolvedFuncao);
 
       // Conflito de ISO com outro colaborador
       if (isoRes.value) {
@@ -1833,20 +1922,20 @@ export async function handleImportCatalogEntity(
       }
 
       if (existing) {
-        if (!callerIsSuperAdmin) {
-          if (existing.access_profile !== 'user') {
+        if (!callerIsAdmin) {
+          if (existing.access_profile !== 'none') {
             summary.skipped++;
             summary.errors.push({
               row: rowNum,
-              reason: `"${nome}": apenas Superadministradores podem alterar Administradores ou Superadministradores.`,
+              reason: `"${nome}": apenas Administradores podem alterar Editores ou Administradores.`,
             });
             continue;
           }
-          if (hasExplicitProfile && parsedProfile !== 'user') {
+          if ((hasExplicitProfile && parsedProfile !== 'none') || autoProfile !== 'none') {
             summary.skipped++;
             summary.errors.push({
               row: rowNum,
-              reason: `"${nome}": apenas Superadministradores podem promover perfis de acesso.`,
+              reason: `"${nome}": apenas Administradores podem promover perfis ou funções de liderança.`,
             });
             continue;
           }
@@ -1854,40 +1943,33 @@ export async function handleImportCatalogEntity(
             summary.skipped++;
             summary.errors.push({
               row: rowNum,
-              reason: `"${nome}": apenas Superadministradores podem definir PIN.`,
+              reason: `"${nome}": apenas Administradores podem definir PIN.`,
             });
             continue;
           }
         }
 
-        const nextProfile =
-          callerIsSuperAdmin && hasExplicitProfile
-            ? parsedProfile
-            : existing.access_profile;
-
-        if (
-          (nextProfile === 'admin' || nextProfile === 'superadmin') &&
-          !existing.hasPin &&
-          !pinRaw
-        ) {
-          summary.skipped++;
-          summary.errors.push({
-            row: rowNum,
-            reason: `"${nome}": perfil ${nextProfile === 'superadmin' ? 'Superadministrador' : 'Administrador'} exige PIN de 4 dígitos.`,
-          });
-          continue;
+        let nextProfile: AccessProfile = existing.access_profile;
+        if (callerIsAdmin) {
+          if (hasExplicitProfile) {
+            nextProfile = parsedProfile;
+          } else if (autoProfile === 'admin') {
+            nextProfile = 'admin';
+          } else if (autoProfile === 'editor' && existing.access_profile === 'none') {
+            nextProfile = 'editor';
+          }
         }
 
         if (
-          existing.access_profile === 'superadmin' &&
-          (nextProfile !== 'superadmin' || !ativo)
+          existing.access_profile === 'admin' &&
+          (nextProfile !== 'admin' || !ativo)
         ) {
-          const others = await countOtherActiveSuperadmins(auth.client, existing.id);
+          const others = await countOtherActiveAdmins(auth.client, existing.id);
           if (others === 0) {
             summary.skipped++;
             summary.errors.push({
               row: rowNum,
-              reason: `"${nome}": não é possível rebaixar ou inativar o último Superadministrador ativo.`,
+              reason: `"${nome}": não é possível rebaixar ou inativar o último Administrador ativo.`,
             });
             continue;
           }
@@ -1901,10 +1983,10 @@ export async function handleImportCatalogEntity(
           ativo,
         };
 
-        if (callerIsSuperAdmin && hasExplicitProfile) {
+        if (callerIsAdmin && nextProfile !== existing.access_profile) {
           updateData.access_profile = nextProfile;
         }
-        if (callerIsSuperAdmin && pinRaw) {
+        if (callerIsAdmin && pinRaw) {
           updateData.pin_hash = await hashPin(pinRaw);
           updateData.failed_attempts = 0;
           updateData.locked_until = null;
@@ -1927,24 +2009,22 @@ export async function handleImportCatalogEntity(
             isoOwnerMap.set(isoRes.value, existing.id);
             existing.iso = isoRes.value;
           }
+          existing.funcao = resolvedFuncao;
           existing.access_profile = nextProfile;
           if (pinRaw) existing.hasPin = true;
         }
       } else {
-        if (!callerIsSuperAdmin && (parsedProfile !== 'user' || pinRaw !== '')) {
-          summary.skipped++;
-          summary.errors.push({
-            row: rowNum,
-            reason: `"${nome}": apenas Superadministradores podem cadastrar perfis privilegiados ou PINs.`,
-          });
-          continue;
-        }
+        const finalProfile: AccessProfile = hasExplicitProfile
+          ? parsedProfile === 'none' && autoProfile !== 'none'
+            ? autoProfile
+            : parsedProfile
+          : autoProfile;
 
-        if ((parsedProfile === 'admin' || parsedProfile === 'superadmin') && !pinRaw) {
+        if (!callerIsAdmin && (finalProfile !== 'none' || pinRaw !== '')) {
           summary.skipped++;
           summary.errors.push({
             row: rowNum,
-            reason: `"${nome}": novo perfil ${parsedProfile === 'superadmin' ? 'Superadministrador' : 'Administrador'} exige PIN de 4 dígitos.`,
+            reason: `"${nome}": apenas Administradores podem cadastrar perfis de acesso, funções de liderança ou PINs.`,
           });
           continue;
         }
@@ -1956,8 +2036,8 @@ export async function handleImportCatalogEntity(
             nome,
             nome_completo: nomeCompleto,
             iso: isoRes.value,
-            funcao,
-            access_profile: parsedProfile,
+            funcao: resolvedFuncao,
+            access_profile: finalProfile,
             avatar_url: null,
             pin_hash: pinHash,
             ativo,
@@ -1976,7 +2056,8 @@ export async function handleImportCatalogEntity(
               id: newId,
               nome,
               iso: isoRes.value,
-              access_profile: parsedProfile,
+              funcao: resolvedFuncao,
+              access_profile: finalProfile,
               hasPin: Boolean(pinHash),
             });
             if (isoRes.value) {

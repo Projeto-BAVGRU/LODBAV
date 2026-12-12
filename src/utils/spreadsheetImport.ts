@@ -52,15 +52,25 @@ function parseAccessProfileCell(raw: string): {
   value: AccessProfile;
   label: string;
 } {
-  if (!raw) return { valid: true, value: 'user', label: 'Colaborador' };
+  if (!raw) return { valid: true, value: 'none', label: 'Sem Acesso' };
   const n = normalizeHeader(raw);
-  if (n === 'superadmin' || n === 'superadministrador') {
-    return { valid: true, value: 'superadmin', label: 'Super-Administrador' };
-  }
-  if (n === 'admin' || n === 'administrador' || n === 'adm') {
+  if (
+    n === 'admin' ||
+    n === 'administrador' ||
+    n === 'adm' ||
+    n === 'superadmin' ||
+    n === 'superadministrador'
+  ) {
     return { valid: true, value: 'admin', label: 'Administrador' };
   }
+  if (n === 'editor' || n === 'edit') {
+    return { valid: true, value: 'editor', label: 'Editor' };
+  }
   if (
+    n === 'none' ||
+    n === 'semacesso' ||
+    n === 'nenhum' ||
+    n === 'nao' ||
     n === 'user' ||
     n === 'colaborador' ||
     n === 'usuario' ||
@@ -68,9 +78,9 @@ function parseAccessProfileCell(raw: string): {
     n === 'comum' ||
     n === 'padrao'
   ) {
-    return { valid: true, value: 'user', label: 'Colaborador' };
+    return { valid: true, value: 'none', label: 'Sem Acesso' };
   }
-  return { valid: false, value: 'user', label: raw };
+  return { valid: false, value: 'none', label: raw };
 }
 
 function detectCsvDelimiter(text: string): ',' | ';' {
@@ -424,9 +434,9 @@ export function downloadCatalogCsvTemplate(entity: CatalogEntityKey): void {
       filename: 'modelo_colaboradores.csv',
       content:
         'Nome de Guerra;Nome Completo;ISO;Funcao;Perfil de Acesso;PIN;Status\n' +
-        'Horácio;Horácio Oliveira;0101;Supervisor;Super-Administrador;1234;Ativo\n' +
-        'Anderson;Anderson Souza;0204;Líder de Turno (LT);Administrador;2580;Ativo\n' +
-        'Rafael;Rafael Lima;0318;Operador;Colaborador;;Ativo\n',
+        'Supervisor 01;Nome Completo;0101;Supervisor;Administrador;1234;Ativo\n' +
+        'LT 01;Nome Completo;0204;Líder de Turno (LT);Editor;2580;Ativo\n' +
+        'Operador 01;Nome Completo;0318;Operador;Sem Acesso;;Ativo\n',
     },
     fleets: {
       filename: 'modelo_frotas.csv',

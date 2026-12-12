@@ -49,19 +49,52 @@ const ROLE_OPTIONS = [
   'Gerência',
 ] as const;
 
+function getAutoProfileForRole(funcao?: string | null): AccessProfile {
+  const norm = (funcao ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+  if (!norm) return 'none';
+  if (
+    norm.includes('supervisor') ||
+    norm.includes('geren') ||
+    norm.includes('gestor') ||
+    norm.includes('coordenad')
+  ) {
+    return 'admin';
+  }
+  if (norm === 'lt' || norm.includes('lider') || /\blt\b/.test(norm)) {
+    return 'editor';
+  }
+  return 'none';
+}
+
 function normalizeRoleOption(raw?: string | null): string {
   const trimmed = (raw ?? '').trim();
   if (!trimmed) return 'Operador';
   const norm = trimmed
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
+    .toLowerCase()
+    .replace(/[.\-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (
+    norm === 'op de abastecimento' ||
+    norm === 'operador de abastecimento' ||
+    norm === 'operador' ||
+    norm.includes('abastecimento')
+  ) {
+    return 'Operador';
+  }
   if (norm === 'lt' || norm.includes('lider') || /\blt\b/.test(norm)) {
     return 'Líder de Turno (LT)';
   }
   if (norm.includes('supervisor')) return 'Supervisor';
-  if (norm.includes('geren')) return 'Gerência';
-  if (norm.includes('operador')) return 'Operador';
+  if (norm.includes('geren') || norm.includes('gestor') || norm.includes('coordenad')) {
+    return 'Gerência';
+  }
   return trimmed;
 }
 
@@ -78,7 +111,7 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
 }) => {
   const isCollaborator = entity === 'collaborators';
   const isEditing = Boolean(editingItem);
-  const canManageAccess = isGuest || currentUserRole === 'superadmin';
+  const canManageAccess = isGuest || currentUserRole === 'admin';
   const editingCollaborator =
     isCollaborator && editingItem ? (editingItem as CatalogCollaborator) : null;
 
@@ -86,7 +119,7 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
   const [nomeCompleto, setNomeCompleto] = useState('');
   const [iso, setIso] = useState('');
   const [funcao, setFuncao] = useState('');
-  const [accessProfile, setAccessProfile] = useState<AccessProfile>('user');
+  const [accessProfile, setAccessProfile] = useState<AccessProfile>('none');
   const [pin, setPin] = useState('');
   const [clearPin, setClearPin] = useState(false);
   const [showPin, setShowPin] = useState(false);
@@ -116,7 +149,7 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
       setNomeCompleto('');
       setIso('');
       setFuncao('Operador');
-      setAccessProfile('user');
+      setAccessProfile('none');
       setAvatarUrl(null);
       setCodigo('');
       setCategoria('');
@@ -134,7 +167,7 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
       setNomeCompleto(c.nomeCompleto ?? '');
       setIso(c.iso ?? '');
       setFuncao(normalizeRoleOption(c.funcao));
-      setAccessProfile(c.accessProfile ?? 'user');
+      setAccessProfile(c.accessProfile ?? 'none');
       setAvatarUrl(c.avatarUrl ?? null);
     } else if (entity === 'fleets') {
       const f = editingItem as CatalogFleet;
@@ -149,10 +182,8 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isPrivilegedProfile =
-    accessProfile === 'admin' || accessProfile === 'superadmin';
+  const hasSystemAccess = accessProfile === 'admin' || accessProfile === 'editor';
   const existingHasPin = Boolean(editingCollaborator?.hasPin);
-  const pinRequired = isPrivilegedProfile && (!isEditing || !existingHasPin);
 
   const handleAvatarFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -191,12 +222,6 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
       }
 
       if (canManageAccess) {
-        if (pinRequired && !/^\d{4}$/.test(pin)) {
-          setErrorMsg(
-            'Perfis Administrador e Super-Administrador exigem um PIN de 4 dígitos numéricos.'
-          );
-          return;
-        }
         if (pin && !/^\d{4}$/.test(pin)) {
           setErrorMsg('O PIN deve conter exatamente 4 dígitos numéricos.');
           return;
@@ -216,7 +241,7 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
         payload.accessProfile = accessProfile;
         if (pin) {
           payload.pin = pin;
-        } else if (clearPin && accessProfile === 'user') {
+        } else if (clearPin) {
           payload.clearPin = true;
         }
       }
@@ -433,19 +458,48 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
                 </label>
                 <select
                   value={funcao}
-                  onChange={(e) => setFuncao(e.target.value)}
+                  onChange={(e) => {
+                    const nextFuncao = e.target.value;
+                    setFuncao(nextFuncao);
+                    if (canManageAccess) {
+                      const autoProfile = getAutoProfileForRole(nextFuncao);
+                      if (autoProfile === 'admin') {
+                        setAccessProfile('admin');
+                        setClearPin(false);
+                      } else if (autoProfile === 'editor' && accessProfile === 'none') {
+                        setAccessProfile('editor');
+                        setClearPin(false);
+                      }
+                    }
+                  }}
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 cursor-pointer"
                 >
                   <option value="">Selecione a função</option>
-                  {ROLE_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
+                  {ROLE_OPTIONS.map((opt) => {
+                    const isLeadershipRole = getAutoProfileForRole(opt) !== 'none';
+                    return (
+                      <option
+                        key={opt}
+                        value={opt}
+                        disabled={!canManageAccess && isLeadershipRole}
+                      >
+                        {opt}
+                      </option>
+                    );
+                  })}
                   {funcao && !(ROLE_OPTIONS as readonly string[]).includes(funcao) && (
                     <option value={funcao}>{funcao}</option>
                   )}
                 </select>
+                {canManageAccess ? (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    LTs recebem automaticamente acesso Editor; Supervisores e Gerência recebem Administrador.
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    A promoção para LT, Supervisor ou Gerência é restrita a Administradores.
+                  </p>
+                )}
               </div>
 
               <div className="pt-2 border-t border-slate-200 space-y-3">
@@ -459,19 +513,19 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
                     onChange={(e) => {
                       const next = e.target.value as AccessProfile;
                       setAccessProfile(next);
-                      if (next !== 'user') {
+                      if (next !== 'none') {
                         setClearPin(false);
                       }
                     }}
                     className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                   >
-                    <option value="user">Colaborador</option>
-                    <option value="admin">Administrador</option>
-                    <option value="superadmin">Super-Administrador</option>
+                    <option value="none">Sem Acesso</option>
+                    <option value="editor">Editor (Criar e reeditar)</option>
+                    <option value="admin">Administrador (CRUD completo)</option>
                   </select>
                   {!canManageAccess && (
                     <p className="mt-1 text-[11px] text-slate-500">
-                      Somente Super-Administradores podem promover perfis ou gerenciar PINs.
+                      Somente Administradores podem conceder perfis Editor/Administrador ou gerenciar PINs.
                     </p>
                   )}
                 </div>
@@ -482,10 +536,7 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
                       <label className="text-xs font-semibold text-slate-700">
                         {isEditing && existingHasPin
                           ? 'Redefinir PIN (4 dígitos — opcional)'
-                          : pinRequired
-                            ? 'PIN de acesso (4 dígitos)'
-                            : 'PIN de acesso (4 dígitos — opcional)'}{' '}
-                        {pinRequired && <span className="text-red-600">*</span>}
+                          : 'PIN de acesso (4 dígitos)'}
                       </label>
                       <button
                         type="button"
@@ -504,7 +555,6 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
                       type={showPin ? 'text' : 'password'}
                       inputMode="numeric"
                       maxLength={4}
-                      required={pinRequired}
                       disabled={clearPin}
                       value={pin}
                       onChange={(e) =>
@@ -515,14 +565,18 @@ export const CatalogItemModal: React.FC<CatalogItemModalProps> = ({
                           ? 'PIN será removido'
                           : isEditing && existingHasPin
                             ? 'Manter PIN atual'
-                            : pinRequired
-                              ? '4 dígitos'
-                              : '4 dígitos (opcional)'
+                            : '4 dígitos'
                       }
                       className="w-full px-3 py-2 text-sm font-mono-report tracking-widest bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700 disabled:bg-slate-100 disabled:text-slate-400"
                     />
 
-                    {isEditing && existingHasPin && accessProfile === 'user' && (
+                    {hasSystemAccess && !existingHasPin && !pin && (
+                      <p className="mt-1 text-[11px] text-amber-700">
+                        Defina um PIN de 4 dígitos para liberar o login deste usuário.
+                      </p>
+                    )}
+
+                    {isEditing && existingHasPin && (
                       <label className="mt-2 flex items-center gap-2 cursor-pointer select-none">
                         <input
                           type="checkbox"

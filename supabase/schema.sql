@@ -32,14 +32,55 @@ begin
 end;
 $$;
 
+create or replace function public.sync_collaborator_access_profile()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  fn text;
+  is_admin_role boolean;
+  is_lt_role boolean;
+begin
+  fn := pg_catalog.lower(pg_catalog.btrim(pg_catalog.coalesce(new.funcao, '')));
+  if fn = '' or fn ~ '(op\.?\s*de\s*abastecimento|operador\s*de\s*abastecimento|abastecimento)' then
+    new.funcao := 'Operador';
+    fn := 'operador';
+  end if;
+
+  is_admin_role := fn ~ '(supervisor|ger[eê]n|gestor|coordenad)';
+  is_lt_role := fn = 'lt' or fn ~ '(l[ií]der|\mlt\M)';
+
+  if tg_op = 'INSERT' then
+    if is_admin_role then
+      new.access_profile := 'admin';
+    elsif is_lt_role and pg_catalog.coalesce(new.access_profile, 'none') = 'none' then
+      new.access_profile := 'editor';
+    elsif new.access_profile is null then
+      new.access_profile := 'none';
+    end if;
+  elsif tg_op = 'UPDATE' then
+    if pg_catalog.coalesce(new.funcao, '') is distinct from pg_catalog.coalesce(old.funcao, '') then
+      if is_admin_role and new.access_profile = old.access_profile then
+        new.access_profile := 'admin';
+      elsif is_lt_role and old.access_profile = 'none' and new.access_profile = old.access_profile then
+        new.access_profile := 'editor';
+      end if;
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
 -- ----------------------------------------------------------------------------
 -- 1. Catálogo Unificado de Colaboradores (Todos os Membros + Controle de Acesso)
 --    • nome           = Nome de Guerra (exibição rápida e login)
 --    • nome_completo  = Nome completo civil
 --    • iso            = Código ISO (somente 4 dígitos numéricos, único se informado)
---    • funcao         = Cargo operacional (Supervisor, Líder de Turno, Operador, etc.)
---    • access_profile = 'user' (Comum) | 'admin' (Administrador) | 'superadmin' (CRUD completo)
---    • pin_hash       = Hash PBKDF2 do PIN de 4 dígitos (opcional para usuário comum)
+--    • funcao         = Cargo operacional (Supervisor, Gerência, Líder de Turno (LT), Operador)
+--    • access_profile = 'none' (Sem Acesso - padrão) | 'editor' (Criar/Reeditar) | 'admin' (CRUD completo)
+--    • pin_hash       = Hash PBKDF2 do PIN de 4 dígitos (necessário para login)
 -- ----------------------------------------------------------------------------
 create table if not exists public.catalog_collaborators (
   id uuid default gen_random_uuid() primary key,
@@ -47,7 +88,7 @@ create table if not exists public.catalog_collaborators (
   nome_completo text not null default '',
   iso text check (iso is null or iso ~ '^\d{4}$'),
   funcao text not null default 'Operador',
-  access_profile text not null default 'user' check (access_profile in ('superadmin', 'admin', 'user')),
+  access_profile text not null default 'none' check (access_profile in ('admin', 'editor', 'none')),
   avatar_url text,
   pin_hash text,
   ativo boolean not null default true,
@@ -61,20 +102,65 @@ create table if not exists public.catalog_collaborators (
 alter table public.catalog_collaborators
   add column if not exists nome_completo text not null default '',
   add column if not exists iso text,
-  add column if not exists access_profile text not null default 'user',
+  add column if not exists access_profile text not null default 'none',
   add column if not exists pin_hash text,
   add column if not exists failed_attempts integer not null default 0,
   add column if not exists locked_until timestamp with time zone;
 
--- Garante constraints de validação em bancos migrados
+alter table public.catalog_collaborators
+  alter column access_profile set default 'none';
+
+-- Migração idempotente de perfis antigos (superadmin/admin/user -> admin/editor/none)
+-- e promoção automática de LTs (-> editor) e Supervisores/Gerência (-> admin)
 do $$
+declare
+  r record;
+  has_legacy_schema boolean;
 begin
+  select exists (
+    select 1
+    from pg_constraint
+    where conrelid = 'public.catalog_collaborators'::regclass
+      and contype = 'c'
+      and pg_get_constraintdef(oid) ilike '%superadmin%'
+  ) or exists (
+    select 1
+    from public.catalog_collaborators
+    where access_profile in ('superadmin', 'user')
+  ) into has_legacy_schema;
+
+  -- Remove constraints antigas de access_profile antes de migrar os valores
+  for r in
+    select conname
+    from pg_constraint
+    where conrelid = 'public.catalog_collaborators'::regclass
+      and contype = 'c'
+      and pg_get_constraintdef(oid) ilike '%access_profile%'
+  loop
+    execute format('alter table public.catalog_collaborators drop constraint if exists %I', r.conname);
+  end loop;
+
+  if has_legacy_schema then
+    update public.catalog_collaborators
+    set access_profile = case
+      when access_profile = 'superadmin' then 'admin'
+      when access_profile = 'admin' then
+        case
+          when lower(btrim(coalesce(funcao, ''))) ~ '(supervisor|ger[eê]n|gestor|coordenad)' then 'admin'
+          else 'editor'
+        end
+      when access_profile = 'editor' then 'editor'
+      else 'none'
+    end;
+  end if;
+
+  -- Normaliza demais campos e garante valores válidos
   update public.catalog_collaborators
   set
     nome_completo = coalesce(nome_completo, ''),
     access_profile = case
-      when access_profile in ('superadmin', 'admin', 'user') then access_profile
-      else 'user'
+      when access_profile in ('admin', 'editor', 'none') then access_profile
+      else 'none'
     end,
     failed_attempts = greatest(coalesce(failed_attempts, 0), 0),
     iso = case
@@ -84,10 +170,33 @@ begin
   where
     nome_completo is null
     or access_profile is null
-    or access_profile not in ('superadmin', 'admin', 'user')
+    or access_profile not in ('admin', 'editor', 'none')
     or failed_attempts is null
     or failed_attempts < 0
     or (iso is not null and iso !~ '^\d{4}$');
+
+  -- Promoção automática: Supervisores e Gerência -> Administrador
+  update public.catalog_collaborators
+  set access_profile = 'admin'
+  where lower(btrim(coalesce(funcao, ''))) ~ '(supervisor|ger[eê]n|gestor|coordenad)'
+    and access_profile <> 'admin';
+
+  -- Promoção automática: LTs (Líder de Turno) -> Editor (preserva se já promovido a Administrador)
+  update public.catalog_collaborators
+  set access_profile = 'editor'
+  where (
+    lower(btrim(coalesce(funcao, ''))) = 'lt'
+    or lower(btrim(coalesce(funcao, ''))) ~ '(l[ií]der|\mlt\M)'
+  )
+    and access_profile = 'none';
+
+  -- Encerra sessões ativas de quem ficou Sem Acesso
+  if to_regclass('public.member_sessions') is not null then
+    delete from public.member_sessions ms
+    using public.catalog_collaborators c
+    where ms.member_id = c.id
+      and c.access_profile = 'none';
+  end if;
 
   if not exists (
     select 1 from pg_constraint
@@ -99,15 +208,9 @@ begin
       check (iso is null or iso ~ '^\d{4}$');
   end if;
 
-  if not exists (
-    select 1 from pg_constraint
-    where conname = 'chk_catalog_collaborators_access_profile'
-      and conrelid = 'public.catalog_collaborators'::regclass
-  ) then
-    alter table public.catalog_collaborators
-      add constraint chk_catalog_collaborators_access_profile
-      check (access_profile in ('superadmin', 'admin', 'user'));
-  end if;
+  alter table public.catalog_collaborators
+    add constraint chk_catalog_collaborators_access_profile
+    check (access_profile in ('admin', 'editor', 'none'));
 
   if not exists (
     select 1 from pg_constraint
@@ -134,6 +237,12 @@ create index if not exists idx_catalog_collaborators_ativo_nome
 create index if not exists idx_catalog_collaborators_access_ativo
   on public.catalog_collaborators (access_profile, ativo, nome);
 
+drop trigger if exists trg_catalog_collaborators_sync_access on public.catalog_collaborators;
+create trigger trg_catalog_collaborators_sync_access
+  before insert or update on public.catalog_collaborators
+  for each row
+  execute function public.sync_collaborator_access_profile();
+
 drop trigger if exists trg_catalog_collaborators_updated_at on public.catalog_collaborators;
 create trigger trg_catalog_collaborators_updated_at
   before update on public.catalog_collaborators
@@ -143,8 +252,8 @@ create trigger trg_catalog_collaborators_updated_at
 -- ----------------------------------------------------------------------------
 -- 2. Migração Automática de public.catalog_members -> public.catalog_collaborators
 --    • Preserva 100% dos UUIDs, fotos, PINs e sessões dos Supervisores e LT's
---    • supervisor -> access_profile = 'superadmin', funcao = 'Supervisor'
---    • lt         -> access_profile = 'admin',      funcao = 'Líder de Turno (LT)'
+--    • supervisor -> access_profile = 'admin',  funcao = 'Supervisor'
+--    • lt         -> access_profile = 'editor', funcao = 'Líder de Turno (LT)'
 -- ----------------------------------------------------------------------------
 do $$
 declare
@@ -161,7 +270,7 @@ begin
       select id, nome, role, avatar_url, pin_hash, ativo, failed_attempts, locked_until, created_at, updated_at
       from public.catalog_members
     loop
-      target_profile := case when m.role = 'supervisor' then 'superadmin' else 'admin' end;
+      target_profile := case when m.role = 'supervisor' then 'admin' else 'editor' end;
       target_funcao := case when m.role = 'supervisor' then 'Supervisor' else 'Líder de Turno (LT)' end;
 
       -- Se já existir colaborador com o mesmo nome (e outro UUID), preserva seus metadados antes de unificar no UUID do membro
@@ -213,7 +322,7 @@ begin
         nome = excluded.nome,
         funcao = coalesce(nullif(btrim(public.catalog_collaborators.funcao), ''), excluded.funcao),
         access_profile = case
-          when public.catalog_collaborators.access_profile = 'user' then excluded.access_profile
+          when public.catalog_collaborators.access_profile = 'none' then excluded.access_profile
           else public.catalog_collaborators.access_profile
         end,
         avatar_url = coalesce(public.catalog_collaborators.avatar_url, excluded.avatar_url),
@@ -224,13 +333,32 @@ begin
 end
 $$;
 
--- Garante padrão 'Operador' na coluna funcao e preenche colaboradores sem função definida
+-- Garante padrão 'Operador' na coluna funcao e substitui 'Op. de Abastecimento' por 'Operador'
 alter table public.catalog_collaborators
   alter column funcao set default 'Operador';
 
 update public.catalog_collaborators
 set funcao = 'Operador'
-where coalesce(btrim(funcao), '') = '';
+where coalesce(btrim(funcao), '') = ''
+   or lower(btrim(funcao)) ~ '(op\.?\s*de\s*abastecimento|operador\s*de\s*abastecimento|abastecimento)';
+
+update public.catalog_collaborators
+set funcao = 'Líder de Turno (LT)'
+where (
+  lower(btrim(coalesce(funcao, ''))) = 'lt'
+  or lower(btrim(coalesce(funcao, ''))) ~ '(l[ií]der|\mlt\M)'
+)
+  and funcao <> 'Líder de Turno (LT)';
+
+update public.catalog_collaborators
+set funcao = 'Supervisor'
+where lower(btrim(coalesce(funcao, ''))) ~ 'supervisor'
+  and funcao <> 'Supervisor';
+
+update public.catalog_collaborators
+set funcao = 'Gerência'
+where lower(btrim(coalesce(funcao, ''))) ~ '(ger[eê]n|gestor|coordenad)'
+  and funcao <> 'Gerência';
 
 -- ----------------------------------------------------------------------------
 -- 3. Sessões Autenticadas (Tokens Opacos com Hash SHA-256)
@@ -447,7 +575,7 @@ create table if not exists public.shift_report_revisions (
   action text not null check (action in ('created', 'edited', 'deleted', 'restored')),
   actor_member_id uuid references public.catalog_collaborators(id) on delete set null,
   actor_name text not null default '',
-  actor_role text not null default 'user' check (actor_role in ('superadmin', 'admin', 'user', 'supervisor', 'lt')),
+  actor_role text not null default 'editor' check (actor_role in ('admin', 'editor', 'none', 'superadmin', 'user', 'supervisor', 'lt')),
   reason text not null default '',
   changed_fields jsonb not null default '[]'::jsonb check (jsonb_typeof(changed_fields) = 'array'),
   snapshot jsonb not null check (jsonb_typeof(snapshot) = 'object'),
@@ -455,6 +583,9 @@ create table if not exists public.shift_report_revisions (
 );
 
 -- Atualiza constraint de actor_role para aceitar novos perfis preservando histórico legado
+alter table public.shift_report_revisions
+  alter column actor_role set default 'editor';
+
 do $$
 declare
   r record;
@@ -471,7 +602,7 @@ begin
 
   alter table public.shift_report_revisions
     add constraint chk_shift_report_revisions_actor_role
-    check (actor_role in ('superadmin', 'admin', 'user', 'supervisor', 'lt'));
+    check (actor_role in ('admin', 'editor', 'none', 'superadmin', 'user', 'supervisor', 'lt'));
 end
 $$;
 
@@ -595,8 +726,10 @@ set
 -- ----------------------------------------------------------------------------
 revoke all on function public.set_updated_at() from public, anon, authenticated;
 revoke all on function public.prevent_revision_mutation() from public, anon, authenticated;
+revoke all on function public.sync_collaborator_access_profile() from public, anon, authenticated;
 grant execute on function public.set_updated_at() to service_role;
 grant execute on function public.prevent_revision_mutation() to service_role;
+grant execute on function public.sync_collaborator_access_profile() to service_role;
 
 grant usage on schema public to service_role;
 

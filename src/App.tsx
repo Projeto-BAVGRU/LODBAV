@@ -432,7 +432,7 @@ export function App() {
       id: 'guest',
       nome: 'Convidado',
       funcao: 'Supervisor',
-      role: 'superadmin',
+      role: 'admin',
       avatarUrl: null,
     });
     resetNavigation('home');
@@ -518,7 +518,7 @@ export function App() {
     const source =
       byFuncao.length > 0
         ? byFuncao
-        : activeCollaborators.filter((c) => c.accessProfile === 'superadmin');
+        : activeCollaborators.filter((c) => c.accessProfile === 'admin');
     return source.map(toPersonOption);
   }, [activeCollaborators, toPersonOption]);
 
@@ -529,7 +529,7 @@ export function App() {
     const source =
       byFuncao.length > 0
         ? byFuncao
-        : activeCollaborators.filter((c) => c.accessProfile === 'admin');
+        : activeCollaborators.filter((c) => c.accessProfile === 'editor');
     return source.map(toPersonOption);
   }, [activeCollaborators, toPersonOption]);
 
@@ -540,7 +540,7 @@ export function App() {
       ...supervisorOptions,
       ...ltOptions,
       ...activeCollaborators
-        .filter((c) => c.hasPin || c.accessProfile !== 'user')
+        .filter((c) => c.accessProfile !== 'none')
         .map(toPersonOption),
     ];
     for (const opt of prioritized) {
@@ -1520,11 +1520,11 @@ export function App() {
                             ? 'Modo Convidado (Local)'
                             : [
                                 authUser.funcao || null,
-                                authUser.role === 'superadmin'
-                                  ? 'Super-Administrador'
-                                  : authUser.role === 'admin'
-                                    ? 'Administrador'
-                                    : 'Colaborador',
+                                authUser.role === 'admin'
+                                  ? 'Administrador'
+                                  : authUser.role === 'editor'
+                                    ? 'Editor'
+                                    : 'Sem Acesso',
                               ]
                                 .filter(Boolean)
                                 .join(' · ')}
