@@ -122,6 +122,34 @@ const INITIAL_FORM = (defaultEditor = ''): ShiftReportForm => {
   };
 };
 
+type ViewMode = 'home' | 'report' | 'records' | 'manage';
+
+interface NavHistoryState {
+  __lodNav: true;
+  id: number;
+  stack: ViewMode[];
+}
+
+const VIEW_LABELS: Record<ViewMode, string> = {
+  home: 'Início',
+  report: 'Relatório de Turno',
+  records: 'Registros',
+  manage: 'Cadastros e Acessos',
+};
+
+const isValidViewMode = (value: unknown): value is ViewMode =>
+  value === 'home' || value === 'report' || value === 'records' || value === 'manage';
+
+const extractValidStack = (state: unknown): ViewMode[] | null => {
+  if (!state || typeof state !== 'object') return null;
+  const candidate = state as Partial<NavHistoryState>;
+  if (!candidate.__lodNav || !Array.isArray(candidate.stack) || candidate.stack.length === 0) {
+    return null;
+  }
+  if (!candidate.stack.every(isValidViewMode)) return null;
+  return candidate.stack;
+};
+
 interface FeedbackBanner {
   type: 'success' | 'error';
   message: string;
@@ -133,7 +161,17 @@ export function App() {
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [catalog, setCatalog] = useState<CatalogBundle>(EMPTY_CATALOG);
-  const [viewMode, setViewMode] = useState<'home' | 'report' | 'records' | 'manage'>('home');
+  const [viewStack, setViewStack] = useState<ViewMode[]>(['home']);
+  const viewStackRef = useRef<ViewMode[]>(['home']);
+  const navIdSeqRef = useRef(1);
+  const currentNavIdRef = useRef(1);
+  const navIdStackRef = useRef<number[]>([1]);
+  const viewMode: ViewMode = viewStack[viewStack.length - 1] ?? 'home';
+  const previousView: ViewMode | null =
+    viewStack.length > 1 ? viewStack[viewStack.length - 2] : null;
+  const backButtonTitle = previousView
+    ? `Voltar para ${VIEW_LABELS[previousView]}`
+    : 'Voltar à tela anterior';
   const [manageStats, setManageStats] = useState({
     activeCount: 0,
     totalCount: 0,
@@ -205,6 +243,128 @@ export function App() {
     }
   }, []);
 
+  const resetNavigation = useCallback((target: ViewMode = 'home') => {
+    const nextStack: ViewMode[] = [target];
+    const nextId = ++navIdSeqRef.current;
+    viewStackRef.current = nextStack;
+    currentNavIdRef.current = nextId;
+    navIdStackRef.current = [nextId];
+    setViewStack(nextStack);
+    try {
+      window.history.replaceState(
+        { __lodNav: true, id: nextId, stack: nextStack } satisfies NavHistoryState,
+        ''
+      );
+    } catch {
+      // Ignora restrições de History API em ambientes isolados
+    }
+  }, []);
+
+  const navigateTo = useCallback((nextView: ViewMode, options?: { reset?: boolean }) => {
+    const currentStack = viewStackRef.current;
+    const currentView = currentStack[currentStack.length - 1] ?? 'home';
+    if (!options?.reset && currentView === nextView) return;
+
+    const shouldReset = Boolean(options?.reset) || nextView === 'home';
+    const nextStack: ViewMode[] = shouldReset
+      ? [nextView]
+      : [...currentStack, nextView].slice(-20);
+    const nextId = ++navIdSeqRef.current;
+
+    viewStackRef.current = nextStack;
+    currentNavIdRef.current = nextId;
+    navIdStackRef.current = shouldReset
+      ? [nextId]
+      : [...navIdStackRef.current, nextId].slice(-20);
+    setViewStack(nextStack);
+
+    try {
+      window.history.pushState(
+        { __lodNav: true, id: nextId, stack: nextStack } satisfies NavHistoryState,
+        ''
+      );
+    } catch {
+      // Ignora restrições de History API em ambientes isolados
+    }
+  }, []);
+
+  const handleGoBack = useCallback(() => {
+    setIsPreviewOpen(false);
+    setOptionsMenuOpen(false);
+    setShareMenuOpen(false);
+    setConfirmReset(false);
+
+    const currentStack = viewStackRef.current;
+    if (currentStack.length <= 1) {
+      if (currentStack[0] !== 'home') {
+        navigateTo('home', { reset: true });
+      }
+      return;
+    }
+
+    const nextStack = currentStack.slice(0, -1);
+    viewStackRef.current = nextStack;
+    setViewStack(nextStack);
+
+    if (navIdStackRef.current.length > 1) {
+      navIdStackRef.current = navIdStackRef.current.slice(0, -1);
+      currentNavIdRef.current = navIdStackRef.current[navIdStackRef.current.length - 1];
+      try {
+        window.history.back();
+      } catch {
+        // Fallback silencioso já aplicado ao estado React
+      }
+    } else {
+      const nextId = ++navIdSeqRef.current;
+      currentNavIdRef.current = nextId;
+      navIdStackRef.current = [nextId];
+      try {
+        window.history.replaceState(
+          { __lodNav: true, id: nextId, stack: nextStack } satisfies NavHistoryState,
+          ''
+        );
+      } catch {
+        // Ignora restrições de History API em ambientes isolados
+      }
+    }
+  }, [navigateTo]);
+
+  useEffect(() => {
+    if (!authToken || !authUser) return;
+    const handlePopState = (event: PopStateEvent) => {
+      const state = event.state as Partial<NavHistoryState> | null;
+      if (state?.__lodNav && typeof state.id === 'number' && state.id === currentNavIdRef.current) {
+        return;
+      }
+
+      const restoredStack = extractValidStack(state);
+      if (restoredStack) {
+        const restoredId = typeof state?.id === 'number' ? state.id : ++navIdSeqRef.current;
+        currentNavIdRef.current = restoredId;
+        const existingIdx = navIdStackRef.current.lastIndexOf(restoredId);
+        navIdStackRef.current =
+          existingIdx >= 0 ? navIdStackRef.current.slice(0, existingIdx + 1) : [restoredId];
+        viewStackRef.current = restoredStack;
+        setIsPreviewOpen(false);
+        setOptionsMenuOpen(false);
+        setShareMenuOpen(false);
+        setConfirmReset(false);
+        setViewStack(restoredStack);
+      } else if (viewStackRef.current.length > 1) {
+        const fallbackStack = viewStackRef.current.slice(0, -1);
+        viewStackRef.current = fallbackStack;
+        setIsPreviewOpen(false);
+        setOptionsMenuOpen(false);
+        setShareMenuOpen(false);
+        setConfirmReset(false);
+        setViewStack(fallbackStack);
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [authToken, authUser]);
+
   const fetchCatalogBundle = useCallback(async (token: string) => {
     try {
       const response = await fetch('/api/catalog', {
@@ -213,7 +373,7 @@ export function App() {
       if (response.status === 401) {
         setAuthToken(null);
         setAuthUser(null);
-        setViewMode('home');
+        resetNavigation('home');
         void fetchAuthStatus();
         return;
       }
@@ -226,7 +386,7 @@ export function App() {
     } catch {
       // Mantém cache atual silenciosamente se houver oscilação de rede
     }
-  }, [fetchAuthStatus]);
+  }, [fetchAuthStatus, resetNavigation]);
 
   useEffect(() => {
     void fetchAuthStatus();
@@ -258,7 +418,7 @@ export function App() {
   const handleAuthenticated = (token: string, user: AuthUser) => {
     setAuthToken(token);
     setAuthUser(user);
-    setViewMode('home');
+    resetNavigation('home');
     setForm((prev) => ({
       ...prev,
       editor: prev.editor?.trim() ? prev.editor : user.nome,
@@ -275,7 +435,7 @@ export function App() {
       role: 'superadmin',
       avatarUrl: null,
     });
-    setViewMode('home');
+    resetNavigation('home');
     setForm((prev) => ({
       ...prev,
       editor: prev.editor?.trim() ? prev.editor : 'Convidado',
@@ -298,7 +458,7 @@ export function App() {
             editor: prev.editor?.trim() ? prev.editor : authUser?.nome ?? '',
           }
     );
-    setViewMode('report');
+    navigateTo('report');
   };
 
   const handleLogout = async () => {
@@ -306,7 +466,7 @@ export function App() {
     setOptionsMenuOpen(false);
     setAuthToken(null);
     setAuthUser(null);
-    setViewMode('home');
+    resetNavigation('home');
     setIsPreviewOpen(false);
     setEditReasonModalOpen(false);
     setIsChangePinOpen(false);
@@ -780,7 +940,7 @@ export function App() {
 
   const handleOpenRecords = () => {
     setIsPreviewOpen(false);
-    setViewMode('records');
+    navigateTo('records');
   };
 
   const handleGuestDeleteReport = (reportId: string, reason: string) => {
@@ -1158,12 +1318,12 @@ export function App() {
       })),
     }));
     setOpenSections((prev) => ({ ...prev, frotas: true }));
-    setViewMode('report');
+    navigateTo('report');
     showFeedback('success', 'Frotas importadas! Este formulário criará um novo registro ao salvar.');
   };
 
   const handleLoadAsNewBase = (historical: ShiftReportForm) => {
-    setViewMode('report');
+    navigateTo('report');
     const carriedAusencias = (historical.ausencias || []).map((item) => ({
       ...item,
       id: crypto.randomUUID(),
@@ -1208,7 +1368,7 @@ export function App() {
   };
 
   const handleLoadForEdit = (report: ShiftReportForm) => {
-    setViewMode('report');
+    navigateTo('report');
     setForm({ ...report, viewingVersion: undefined });
     setShowValidationErrors(false);
     setOpenSections({
@@ -1286,7 +1446,7 @@ export function App() {
               onClick={() => {
                 setIsPreviewOpen(false);
                 setOptionsMenuOpen(false);
-                setViewMode('home');
+                navigateTo('home', { reset: true });
               }}
               title="Voltar à tela inicial"
               className="flex items-center gap-3 min-w-0 text-left hover:opacity-90 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-[4px]"
@@ -1380,7 +1540,7 @@ export function App() {
                           onClick={() => {
                             setOptionsMenuOpen(false);
                             setIsPreviewOpen(false);
-                            setViewMode('home');
+                            navigateTo('home', { reset: true });
                           }}
                           className="w-full px-3.5 py-2.5 text-left text-xs sm:text-sm font-medium text-slate-800 hover:bg-emerald-50 hover:text-emerald-950 flex items-center gap-2.5 transition cursor-pointer"
                         >
@@ -1425,9 +1585,11 @@ export function App() {
                         onClick={() => {
                           setOptionsMenuOpen(false);
                           setIsPreviewOpen(false);
-                          setViewMode((prev) =>
-                            prev === 'manage' ? 'home' : 'manage'
-                          );
+                          if (viewMode === 'manage') {
+                            handleGoBack();
+                          } else {
+                            navigateTo('manage');
+                          }
                         }}
                         className="w-full px-3.5 py-2.5 text-left text-xs sm:text-sm font-medium text-slate-800 hover:bg-emerald-50 hover:text-emerald-950 flex items-center gap-2.5 transition cursor-pointer"
                       >
@@ -1485,11 +1647,12 @@ export function App() {
                 <div className="flex items-center gap-3 min-w-0">
                   <button
                     type="button"
-                    onClick={() => setViewMode('home')}
+                    onClick={handleGoBack}
+                    title={backButtonTitle}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-950 bg-slate-100 hover:bg-emerald-50 border border-slate-300 hover:border-emerald-400 rounded-md transition cursor-pointer shrink-0"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
-                    Início
+                    Voltar
                   </button>
                   <div className="h-4 w-px bg-slate-300 hidden sm:block" />
                   <div className="min-w-0">
@@ -1511,11 +1674,12 @@ export function App() {
                 <div className="flex items-center gap-3 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setViewMode('home')}
+                    onClick={handleGoBack}
+                    title={backButtonTitle}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-950 bg-slate-100 hover:bg-emerald-50 border border-slate-300 hover:border-emerald-400 rounded-md transition cursor-pointer shrink-0"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
-                    Início
+                    Voltar
                   </button>
                   <div className="h-4 w-px bg-slate-300 hidden sm:block" />
                   <h2 className="text-sm font-bold text-slate-900 whitespace-nowrap">
@@ -1533,15 +1697,12 @@ export function App() {
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
-                    onClick={() => {
-                      setIsPreviewOpen(false);
-                      setViewMode('home');
-                    }}
+                    onClick={handleGoBack}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-950 bg-slate-100 hover:bg-emerald-50 border border-slate-300 hover:border-emerald-400 rounded-md transition cursor-pointer shrink-0"
-                    title="Voltar à tela inicial"
+                    title={backButtonTitle}
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Início</span>
+                    <span className="hidden sm:inline">Voltar</span>
                   </button>
                   <div className="h-4 w-px bg-slate-300 hidden sm:block" />
                   <h2 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
@@ -1712,7 +1873,7 @@ export function App() {
             onEditReport={handleLoadForEdit}
             onLoadAsNewBase={handleLoadAsNewBase}
             onLoadFleetsOnly={handleLoadFleetsOnly}
-            onBackToNewReport={() => setViewMode('report')}
+            onBackToNewReport={() => navigateTo('report')}
             onNotify={showFeedback}
           />
         ) : (

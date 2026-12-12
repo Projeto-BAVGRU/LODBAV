@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
-const YOUTUBE_VIDEO_ID = 'Y9WRTypSyf4';
-const YOUTUBE_EMBED_SRC = `https://www.youtube.com/embed/${YOUTUBE_VIDEO_ID}?autoplay=1&mute=1&controls=0&loop=1&playlist=${YOUTUBE_VIDEO_ID}&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&disablekb=1&fs=0`;
+const BACKGROUND_VIDEO_SRC = '/assets/aistudio/Timelapseaeroporto_1__4cecb625.mp4';
 
 interface AppBackgroundProps {
   variant?: 'video' | 'light';
@@ -9,6 +8,24 @@ interface AppBackgroundProps {
 
 export const AppBackground: React.FC<AppBackgroundProps> = ({ variant = 'video' }) => {
   const [imgFailed, setImgFailed] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    if (variant !== 'video') return;
+    const video = videoRef.current;
+    if (!video) return;
+
+    video.defaultMuted = true;
+    video.muted = true;
+    const playPromise = video.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        // Alguns navegadores móveis aguardam o primeiro frame para iniciar o autoplay mudo
+      });
+    }
+  }, [variant]);
 
   if (variant === 'light') {
     return (
@@ -68,17 +85,35 @@ export const AppBackground: React.FC<AppBackgroundProps> = ({ variant = 'video' 
         />
       )}
 
-      {/* Vídeo de fundo em loop contínuo, mudo e sem controles */}
-      <div className="absolute inset-0 overflow-hidden">
-        <iframe
-          src={YOUTUBE_EMBED_SRC}
-          title="Vídeo de fundo"
-          allow="autoplay; encrypted-media; picture-in-picture"
-          referrerPolicy="strict-origin-when-cross-origin"
-          tabIndex={-1}
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[max(100vw,177.78vh)] h-[max(100vh,56.25vw)] min-w-full min-h-full scale-[1.08] pointer-events-none border-0 opacity-85"
-        />
-      </div>
+      {/* Vídeo de fundo local em loop contínuo, mudo e sem controles */}
+      {!videoFailed && (
+        <div className="absolute inset-0 overflow-hidden">
+          <video
+            ref={videoRef}
+            src={BACKGROUND_VIDEO_SRC}
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="auto"
+            disablePictureInPicture
+            tabIndex={-1}
+            onLoadedData={() => setVideoReady(true)}
+            onCanPlay={() => {
+              setVideoReady(true);
+              const video = videoRef.current;
+              if (video && video.paused) {
+                video.muted = true;
+                video.play().catch(() => {});
+              }
+            }}
+            onError={() => setVideoFailed(true)}
+            className={`absolute inset-0 w-full h-full object-cover object-center scale-[1.03] pointer-events-none transition-opacity duration-700 ${
+              videoReady ? 'opacity-85' : 'opacity-0'
+            }`}
+          />
+        </div>
+      )}
 
       {/* Véu escuro equilibrado para profundidade e contraste nítido dos cartões */}
       <div className="absolute inset-0 bg-gradient-to-b from-slate-950/65 via-emerald-950/45 to-slate-950/75" />
