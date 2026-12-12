@@ -38,6 +38,8 @@ interface SmartComboboxProps {
   transformInput?: (raw: string) => string;
   /** Callback extra ao selecionar item da lista */
   onSelectOption?: (option: SmartComboboxOption) => void;
+  /** Ícone opcional exibido à esquerda do campo quando não houver avatar */
+  leadingIcon?: React.ReactNode;
 }
 
 function normalizeSearch(str: string): string {
@@ -67,6 +69,7 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
   emptyHint,
   transformInput,
   onSelectOption,
+  leadingIcon,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [highlightIndex, setHighlightIndex] = useState(0);
@@ -300,7 +303,7 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
 
   return (
     <div ref={wrapperRef} className={`relative ${containerClassName}`}>
-      {showInlineAvatar && matchedOption && (
+      {showInlineAvatar && matchedOption ? (
         <span className="pointer-events-none absolute left-px top-px bottom-px aspect-square z-10 overflow-hidden rounded-l-[3px] flex">
           <PersonAvatar
             name={matchedOption.label}
@@ -310,7 +313,11 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
             className="w-full h-full"
           />
         </span>
-      )}
+      ) : leadingIcon ? (
+        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 z-10 flex items-center text-emerald-800/75">
+          {leadingIcon}
+        </span>
+      ) : null}
 
       <input
         ref={inputRef}
@@ -337,9 +344,9 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
           setIsOpen(finalVal.trim().length > 0);
         }}
         onKeyDown={handleKeyDown}
-        className={`${inputClassName} ${showInlineAvatar ? '!pl-12' : ''} ${
-          showChevron ? '!pr-8' : ''
-        }`}
+        className={`${inputClassName} ${
+          showInlineAvatar ? '!pl-12' : leadingIcon ? '!pl-9' : ''
+        } ${showChevron ? '!pr-8' : ''}`}
       />
 
       {showChevron && !disabled && (

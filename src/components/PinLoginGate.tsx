@@ -8,6 +8,7 @@ import {
   Loader2,
   RefreshCw,
   ShieldCheck,
+  User,
   UserRoundCheck,
 } from 'lucide-react';
 import type { AuthStatusResponse, AuthUser } from '../types/report';
@@ -29,6 +30,7 @@ interface FourDigitPinInputProps {
   disabled?: boolean;
   autoFocus?: boolean;
   onComplete?: (pin: string) => void;
+  leadingIcon?: React.ReactNode;
 }
 
 const FourDigitPinInput: React.FC<FourDigitPinInputProps> = ({
@@ -39,6 +41,7 @@ const FourDigitPinInput: React.FC<FourDigitPinInputProps> = ({
   disabled,
   autoFocus,
   onComplete,
+  leadingIcon,
 }) => {
   const handleChange = (raw: string) => {
     const clean = raw.replace(/\D/g, '').slice(0, 4);
@@ -49,7 +52,12 @@ const FourDigitPinInput: React.FC<FourDigitPinInputProps> = ({
   };
 
   return (
-    <div>
+    <div className="relative">
+      {leadingIcon && (
+        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 flex items-center text-emerald-800/75">
+          {leadingIcon}
+        </span>
+      )}
       <input
         id={`${idPrefix}-0`}
         type={masked ? 'password' : 'text'}
@@ -63,7 +71,7 @@ const FourDigitPinInput: React.FC<FourDigitPinInputProps> = ({
         placeholder="4 dígitos"
         onChange={(e) => handleChange(e.target.value)}
         aria-label="PIN de 4 dígitos"
-        className="w-full h-10 px-3 text-sm font-mono-report font-semibold tracking-[0.25em] tabular-nums bg-white/90 text-slate-900 border border-white/60 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 focus:bg-white disabled:bg-white/50 transition placeholder:tracking-normal placeholder:font-sans placeholder:font-normal placeholder:text-sm placeholder:text-slate-500"
+        className={`w-full h-10 ${leadingIcon ? 'pl-9 pr-3' : 'px-3'} text-sm font-mono-report font-semibold tracking-[0.25em] tabular-nums bg-white/90 text-slate-900 border border-white/60 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 focus:bg-white disabled:bg-white/50 transition placeholder:tracking-normal placeholder:font-sans placeholder:font-normal placeholder:text-sm placeholder:text-slate-500`}
       />
     </div>
   );
@@ -224,7 +232,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
             <img
               src="/assets/aistudio/vlogo11-removebg-preview_8b4ec160.png"
               alt="Vibra Energia"
-              className="h-7 w-auto object-contain block [filter:brightness(0)_saturate(100%)_invert(14%)_sepia(60%)_saturate(1400%)_hue-rotate(128deg)_brightness(92%)_contrast(98%)]"
+              className="h-[42px] w-auto object-contain block [filter:brightness(0)_saturate(100%)_invert(14%)_sepia(60%)_saturate(1400%)_hue-rotate(128deg)_brightness(92%)_contrast(98%)]"
             />
           </div>
           <h1 className="relative z-10 mt-3 text-center text-base font-bold tracking-tight leading-snug text-emerald-950">
@@ -388,6 +396,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
                   id="login-member-name"
                   mode="person"
                   showChevron
+                  leadingIcon={<User className="w-4 h-4" />}
                   value={selectedName}
                   onChange={(next) => {
                     setSelectedName(next);
@@ -424,6 +433,7 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
                 </div>
                 <FourDigitPinInput
                   idPrefix="login-pin"
+                  leadingIcon={<KeyRound className="w-4 h-4" />}
                   value={pin}
                   onChange={(next) => {
                     setPin(next);
@@ -449,14 +459,10 @@ export const PinLoginGate: React.FC<PinLoginGateProps> = ({
               <button
                 type="submit"
                 disabled={submitting || !selectedName.trim() || pin.length < 4}
-                className="w-full py-2.5 px-4 rounded-lg bg-emerald-900 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 disabled:hover:bg-emerald-600 disabled:cursor-not-allowed text-white text-sm font-bold tracking-wide shadow-md inline-flex items-center justify-center gap-2 transition cursor-pointer"
               >
-                {submitting ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <KeyRound className="w-4 h-4 text-amber-400" />
-                )}
-                <span>{submitting ? 'Validando...' : 'Entrar no Turno'}</span>
+                {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>{submitting ? 'Validando...' : 'ACESSAR'}</span>
               </button>
             </form>
           )}
