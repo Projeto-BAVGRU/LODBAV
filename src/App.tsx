@@ -207,6 +207,7 @@ export function App() {
   const [shareMenuOpen, setShareMenuOpen] = useState(false);
   const shareMenuRef = useRef<HTMLDivElement | null>(null);
   const [saving, setSaving] = useState(false);
+  const [loadingPreviousDay, setLoadingPreviousDay] = useState(false);
   const [editReasonModalOpen, setEditReasonModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -655,15 +656,16 @@ export function App() {
   const [previewSheetHeight, setPreviewSheetHeight] = useState(1123);
   const previewScale = manualZoom ?? fitWidthScale;
   const [showValidationErrors, setShowValidationErrors] = useState(false);
-  const [openSections, setOpenSections] = useState({
+  const ALL_SECTIONS_OPEN = {
     turno: true,
-    efetivo: false,
-    pts: false,
-    seguranca: false,
-    frotas: false,
-    ocorrencias: false,
-    anexos: false,
-  });
+    efetivo: true,
+    pts: true,
+    seguranca: true,
+    frotas: true,
+    ocorrencias: true,
+    anexos: true,
+  };
+  const [openSections, setOpenSections] = useState(ALL_SECTIONS_OPEN);
 
   type SectionKey = keyof typeof openSections;
   const SECTION_KEYS: SectionKey[] = [
@@ -1309,15 +1311,7 @@ export function App() {
 
   const handleResetConfirm = () => {
     setForm(INITIAL_FORM(authUser?.nome || ''));
-    setOpenSections({
-      turno: true,
-      efetivo: false,
-      pts: false,
-      seguranca: false,
-      frotas: false,
-      ocorrencias: false,
-      anexos: false,
-    });
+    setOpenSections({ ...ALL_SECTIONS_OPEN });
     setShowValidationErrors(false);
     setConfirmReset(false);
     showFeedback('success', 'Formulário limpo para um novo turno.');
@@ -1354,7 +1348,10 @@ export function App() {
     showFeedback('success', 'Frotas importadas! Este formulário criará um novo registro ao salvar.');
   };
 
-  const handleLoadAsNewBase = (historical: ShiftReportForm) => {
+  const handleLoadAsNewBase = (
+    historical: ShiftReportForm,
+    customFeedbackMessage?: string
+  ) => {
     navigateTo('report');
     const carriedAusencias = (historical.ausencias || []).map((item) => ({
       ...item,
@@ -1383,39 +1380,113 @@ export function App() {
       frotasHibernacao: carriedHibernacao,
       frotasLiberadas: [],
     });
-    setOpenSections({
-      turno: true,
-      efetivo: carriedAusencias.length > 0,
-      pts: carriedPts.length > 0,
-      seguranca: false,
-      frotas: carriedForaServico.length + carriedHibernacao.length > 0,
-      ocorrencias: false,
-      anexos: false,
-    });
+    setOpenSections({ ...ALL_SECTIONS_OPEN });
     setShowValidationErrors(false);
     showFeedback(
       'success',
-      'Base carregada com frotas (fora de serviço e hibernação), ausências e PTs para um novo registro.'
+      customFeedbackMessage ||
+        'Base carregada com frotas (fora de serviço e hibernação), ausências e PTs para um novo registro.'
     );
+  };
+
+  const handleUsePreviousDayData = async () => {
+    if (loadingPreviousDay) return;
+
+    const now = new Date();
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const yesterdayISO = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+
+    const applyRowAsBase = (row: ShiftReportDBRow) => {
+      const regTag = row.numero_registro ? ` (#${row.numero_registro})` : '';
+      const dateLabel = formatDateBR(row.data_turno);
+      handleLoadAsNewBase(
+        dbRowToShiftReportForm(row),
+        `Dados de ${dateLabel}${regTag} carregados como base (frotas, ausências e PTs) para o novo registro.`
+      );
+    };
+
+    if (isGuest) {
+      const activeGuest = guestReports
+        .filter((r) => !r.deleted_at)
+        .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+      const exactYesterday = activeGuest.find((r) => r.data_turno === yesterdayISO);
+      const priorDay = activeGuest.find((r) => r.data_turno <= yesterdayISO);
+      const match = exactYesterday || priorDay || activeGuest[0];
+      if (!match) {
+        showFeedback(
+          'error',
+          'Nenhum registro anterior encontrado nesta sessão convidada para usar como base.'
+        );
+        return;
+      }
+      applyRowAsBase(match);
+      return;
+    }
+
+    if (!authToken) return;
+
+    setLoadingPreviousDay(true);
+    try {
+      const fetchLatest = async (params: URLSearchParams): Promise<ShiftReportDBRow | null> => {
+        const response = await fetch(`/api/reports?${params.toString()}`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+        if (response.status === 401) {
+          void handleLogout();
+          return null;
+        }
+        if (!response.ok) {
+          throw new Error('Falha ao consultar registros anteriores.');
+        }
+        const data = (await response.json().catch(() => ({}))) as {
+          reports?: ShiftReportDBRow[];
+        };
+        return Array.isArray(data.reports) && data.reports.length > 0 ? data.reports[0] : null;
+      };
+
+      // 1) Busca o registro mais recente exatamente do dia anterior
+      const exactParams = new URLSearchParams({
+        scope: 'active',
+        dateFrom: yesterdayISO,
+        dateTo: yesterdayISO,
+        limit: '1',
+      });
+      let match = await fetchLatest(exactParams);
+
+      // 2) Se não houver turno salvo exatamente ontem, usa o dia anterior mais recente disponível
+      if (!match) {
+        const priorParams = new URLSearchParams({
+          scope: 'active',
+          dateTo: yesterdayISO,
+          limit: '1',
+        });
+        match = await fetchLatest(priorParams);
+      }
+
+      if (!match) {
+        showFeedback(
+          'error',
+          'Nenhum registro do dia anterior foi encontrado para usar como base.'
+        );
+        return;
+      }
+
+      applyRowAsBase(match);
+    } catch {
+      showFeedback(
+        'error',
+        'Não foi possível carregar os dados do dia anterior. Tente novamente.'
+      );
+    } finally {
+      setLoadingPreviousDay(false);
+    }
   };
 
   const handleLoadForEdit = (report: ShiftReportForm) => {
     navigateTo('report');
     setForm({ ...report, viewingVersion: undefined });
     setShowValidationErrors(false);
-    setOpenSections({
-      turno: true,
-      efetivo: report.ausencias.length > 0,
-      pts: report.ptsLista.length > 0,
-      seguranca: report.vazamentosLista.length > 0,
-      frotas:
-        report.frotasForaServico.length +
-          report.frotasHibernacao.length +
-          report.frotasLiberadas.length >
-        0,
-      ocorrencias: Boolean(report.observacoesExtra.trim()),
-      anexos: (report.anexos?.length ?? 0) > 0,
-    });
+    setOpenSections({ ...ALL_SECTIONS_OPEN });
     showFeedback(
       'success',
       `Registro ${report.numeroRegistro ? `#${report.numeroRegistro} ` : ''}(v${report.versionCount ?? 1}) carregado para reedição auditada.`
@@ -1871,8 +1942,9 @@ export function App() {
           <HomeLauncherView
             currentUser={authUser}
             isGuest={isGuest}
+            loadingPreviousDay={loadingPreviousDay}
             onStartNewReport={handleOpenNewReportFromHome}
-            onOpenRecords={handleOpenRecords}
+            onUsePreviousDayData={() => void handleUsePreviousDayData()}
           />
         ) : viewMode === 'manage' ? (
           <CatalogManagerView
@@ -1944,8 +2016,8 @@ export function App() {
               </div>
             )}
 
-            <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6">
-          <div className="space-y-4">
+            <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-4">
+          <div className="space-y-2.5">
 
             <CollapsibleSection
               title="1. Identificação do Turno"
